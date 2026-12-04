@@ -242,5 +242,45 @@ val MIGRATION_17_18 = object : Migration(17, 18) {
     }
 }
 
+/**
+ * Version 18 → 19: no new columns. The owner's collection had the genus, often misspelled, in
+ * species and the species in the name; this rewrites those exact entries, checked by the owner,
+ * to full names the dictionary knows. Anything else, on any other phone, is left alone.
+ */
+val MIGRATION_18_19 = object : Migration(18, 19) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        SPECIES_FIXES.forEach { (species, name, fixed) ->
+            db.execSQL("UPDATE `dex` SET `species` = ? WHERE TRIM(`species`) = ? AND TRIM(`name`) = ?", arrayOf<Any>(fixed, species, name))
+        }
+    }
+}
+
+/** (species as typed, name as typed) → species. */
+internal val SPECIES_FIXES = listOf(
+    Triple("Aenoium", "Greenovia", "Aeonium (Greenovia)"),
+    Triple("Aeonium", "Greenovia", "Aeonium (Greenovia)"),
+    Triple("Albuca", "Concordiana Seedling", "Albuca concordiana"),
+    Triple("Astopyhtum", "Asteria mix", "Astrophytum asterias"),
+    Triple("Astrophyum", "Nudum", "Astrophytum asterias 'Nudum'"),
+    Triple("Astropyhtum", "Asteria Var", "Astrophytum asterias"),
+    Triple("Astropyhtum", "Asteria Var purple", "Astrophytum asterias"),
+    Triple("Erecta", "Stephanie", "Stephania erecta"),
+    Triple("Frailea", "Castanea", "Frailea castanea"),
+    Triple("Gymnocalicium", "Daydrem", "Gymnocalycium (hybrid)"),
+    Triple("Gymnocalicium", "hybrid var", "Gymnocalycium (hybrid)"),
+    Triple("Gymnocalycium", "Ragonesei", "Gymnocalycium ragonesei"),
+    Triple("Gymnocalycium", "Damsi Var Purple", "Gymnocalycium damsii"),
+    Triple("Gymnocalycium", "Sepia", "Gymnocalycium (hybrid)"),
+    Triple("Hawortia", "Viscossa var", "Haworthia viscosa"),
+    Triple("Obregonia", "Denegrii", "Obregonia denegrii"),
+    Triple("Pilansii Var", "Gasteria", "Gasteria pillansii"),
+    Triple("Ariocarpus", "Fisuratus godzilla", "Ariocarpus fissuratus"),
+    Triple("Conopyhtum", "PGAE", "Conophytum pageae"),
+    Triple("Echiveira", "Black Prince Pink", "Echeveria 'Black Prince'"),
+    Triple("Euphorbia", "Francoisii hybrid", "Euphorbia francoisii"),
+    Triple("Stephanie", "kweesaki", "Stephania kaweesakii"),
+    Triple("Welwitschia", "Mirabelis", "Welwitschia mirabilis"),
+)
+
 /** Every migration, in order, for the app and its tests. */
-val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)
+val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19)

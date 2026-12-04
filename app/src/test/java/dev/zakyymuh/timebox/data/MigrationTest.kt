@@ -488,4 +488,36 @@ class MigrationTest {
         dex.moveTo(MoveEntity(dexId = 1, location = "FARM", movedOn = day, note = "", registered = false, createdAt = Instant.EPOCH))
         assertEquals("FARM", dex.entry(1)!!.location)
     }
+
+    @Test
+    fun `the upgrade to 19 fixes the owner's species, every one to a name the dictionary knows, and nothing else`() = runTest {
+        createVersion1()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(18) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = error("the v1 file must already exist")
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        ALL_MIGRATIONS.filter { it.endVersion <= 18 }.forEach { it.migrate(db) }
+                    }
+                })
+                .build(),
+        )
+        helper.writableDatabase.apply {
+            val columns = "(id, number, name, species, owned, photo, acquired, note, createdAt, priceLow, priceHigh, coverPinned, forSale, askingPrice, soldOn, forSaleSince, location)"
+            execSQL("INSERT INTO dex $columns VALUES (1, 1, 'Daydrem', 'Gymnocalicium ', 1, NULL, '$day', '', 0, NULL, NULL, 0, 0, NULL, NULL, NULL, 'INDOOR')")
+            execSQL("INSERT INTO dex $columns VALUES (2, 2, 'kweesaki', 'Stephanie', 0, NULL, NULL, '', 0, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL)")
+            execSQL("INSERT INTO dex $columns VALUES (3, 3, 'Someone else', 'Gymnocalicium', 1, NULL, '$day', '', 0, NULL, NULL, 0, 0, NULL, NULL, NULL, 'INDOOR')")
+        }
+        helper.close()
+
+        val current = openCurrent()
+        assertEquals(
+            listOf("Gymnocalycium (hybrid)", "Stephania kaweesakii", "Gymnocalicium"),
+            current.dexDao().entries().map { it.species },
+        )
+        SPECIES_FIXES.forEach { (_, _, fixed) ->
+            assertEquals(fixed, dev.zakyymuh.timebox.core.dictionary.SpeciesCatalog.find(fixed)?.name)
+        }
+    }
 }

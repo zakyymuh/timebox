@@ -152,7 +152,7 @@ fun PlantsScreen(
                 return@Column
             }
             TopBar(title = "Plants", onBack = onBack) {
-                RoundButton("📖", onClick = onEncyclopedia, description = "Encyclopedia")
+                RoundButton("📖", onClick = onEncyclopedia, description = "Dictionary")
                 Spacer(Modifier.width(8.dp))
                 RoundButton("🗓", onClick = onCalendar, description = "Calendar")
             }
