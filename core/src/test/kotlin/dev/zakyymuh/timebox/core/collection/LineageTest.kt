@@ -20,6 +20,23 @@ class LineageTest {
         assertEquals("#12", names.last().takeLast(3))
     }
 
+    @Test fun `a second sowing of a long cross counts on after the cut names`() {
+        val cross = "Astrophytum asterias Super Kabuto × Hakuun Nudum"
+        val first = Lineage.names(cross, 5, emptyList())
+        val second = Lineage.names(cross, 5, first)
+        assertEquals("#6", second.first().takeLast(2))
+        assertTrue(second.none { it in first })
+    }
+
+    @Test fun `a long base cut for ten children still counts on`() {
+        val base = "B".repeat(DexForm.MAX_NAME - 3)
+        val first = Lineage.names(base, 10, emptyList())
+        assertEquals("#11", Lineage.names(base, 2, first).first().takeLast(3))
+    }
+
+    @Test fun `a short name that only starts the base is not a child`() =
+        assertEquals("Haworthia #1", Lineage.names("Haworthia", 1, listOf("Haw #4")).first())
+
     @Test fun `the count is kept between one and the most`() {
         assertEquals(1, Lineage.count(0))
         assertEquals(7, Lineage.count(7))
