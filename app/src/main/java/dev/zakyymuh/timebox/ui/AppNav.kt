@@ -46,7 +46,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zakyymuh.timebox.ui.dashboard.DashboardViewModel
 import dev.zakyymuh.timebox.ui.history.HistoryScreen
 import dev.zakyymuh.timebox.ui.history.HistoryViewModel
-import dev.zakyymuh.timebox.ui.encyclopedia.EncyclopediaScreen
+import dev.zakyymuh.timebox.ui.dictionary.DictionaryScreen
+import dev.zakyymuh.timebox.ui.dictionary.DictionaryViewModel
+import dev.zakyymuh.timebox.ui.dictionary.SpeciesScreen
+import dev.zakyymuh.timebox.ui.dictionary.SpeciesViewModel
 import dev.zakyymuh.timebox.ui.encyclopedia.EntryScreen
 import dev.zakyymuh.timebox.ui.plants.CalendarScreen
 import dev.zakyymuh.timebox.ui.plants.CalendarViewModel
@@ -253,6 +256,7 @@ fun AppNav(start: String?) {
                 onBack = { entry.ifResumed { nav.popBackStack() } },
                 onOpen = { id -> entry.ifResumed { nav.go(Destinations.dex(id)) } },
                 onAdd = { owned -> entry.ifResumed { nav.go(Destinations.dexEdit(0, owned)) } },
+                onDictionary = { entry.ifResumed { nav.go(Destinations.ENCYCLOPEDIA) } },
             )
         }
 
@@ -278,6 +282,7 @@ fun AppNav(start: String?) {
                 onBack = { entry.ifResumed { nav.popBackStack() } },
                 onEdit = { entry.ifResumed { nav.go(Destinations.dexEdit(id, owned = true)) } },
                 onOpenEntry = { info -> entry.ifResumed { nav.go(Destinations.entry(info)) } },
+                onOpenSpecies = { key -> entry.ifResumed { nav.go(Destinations.species(key)) } },
                 // Plain navigate, not go: a child's page opens on top of its parent's.
                 onOpenPlant = { plant -> entry.ifResumed { nav.navigate(Destinations.dex(plant)) } },
                 onBreed = { entry.ifResumed { nav.go(Destinations.breedingNew(id)) } },
@@ -313,10 +318,33 @@ fun AppNav(start: String?) {
             )
         }
 
+        // The dictionary took the encyclopedia's place: its route, and its write-ups as links.
         composable(Destinations.ENCYCLOPEDIA) { entry ->
-            EncyclopediaScreen(
+            val vm: DictionaryViewModel = viewModel(
+                factory = viewModelFactory { initializer { DictionaryViewModel(ServiceLocator.dexRepository(context)) } },
+            )
+            DictionaryScreen(
+                viewModel = vm,
                 onBack = { entry.ifResumed { nav.popBackStack() } },
-                onOpen = { id -> entry.ifResumed { nav.go(Destinations.entry(id)) } },
+                onOpenSpecies = { key -> entry.ifResumed { nav.go(Destinations.species(key)) } },
+                onOpenEntry = { id -> entry.ifResumed { nav.go(Destinations.entry(id)) } },
+            )
+        }
+
+        composable(
+            route = Destinations.SPECIES,
+            arguments = listOf(navArgument("key") { type = NavType.StringType }),
+        ) { entry ->
+            val key = entry.arguments?.getString("key").orEmpty()
+            val vm: SpeciesViewModel = viewModel(
+                factory = viewModelFactory { initializer { SpeciesViewModel(ServiceLocator.dexRepository(context), key) } },
+            )
+            SpeciesScreen(
+                viewModel = vm,
+                onBack = { entry.ifResumed { nav.popBackStack() } },
+                // Plain navigate: a plant's page opens on top of the species.
+                onOpenPlant = { id -> entry.ifResumed { nav.navigate(Destinations.dex(id)) } },
+                onOpenEntry = { id -> entry.ifResumed { nav.go(Destinations.entry(id)) } },
             )
         }
 

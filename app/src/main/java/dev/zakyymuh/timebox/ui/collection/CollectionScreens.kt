@@ -72,6 +72,8 @@ import dev.zakyymuh.timebox.core.collection.DexEntry
 import dev.zakyymuh.timebox.core.collection.DexForm
 import dev.zakyymuh.timebox.core.collection.DexShot
 import dev.zakyymuh.timebox.core.collection.DexSort
+import dev.zakyymuh.timebox.core.dictionary.Dictionary
+import dev.zakyymuh.timebox.core.dictionary.SpeciesCatalog
 import dev.zakyymuh.timebox.core.location.Location
 import dev.zakyymuh.timebox.core.location.Moves
 import dev.zakyymuh.timebox.ui.location.LocationFilter
@@ -119,6 +121,7 @@ fun CollectionScreen(
     onBack: () -> Unit,
     onOpen: (Long) -> Unit,
     onAdd: (owned: Boolean) -> Unit,
+    onDictionary: () -> Unit,
 ) {
     val all by viewModel.lists.collectAsStateWithLifecycle()
     // Page 0 is the collection, page 1 the wishlist; swipe or tap a tab to move.
@@ -171,6 +174,8 @@ fun CollectionScreen(
                     SelectionBar(picked.size, onClose = { picked = emptyList() }, onMove = { moving = true })
                 } else {
                     TopBar(title = "My plants", onBack = onBack) {
+                        RoundButton("📖", onClick = onDictionary, size = 40.dp, description = "Dictionary")
+                        Spacer(Modifier.width(8.dp))
                         if (all != null) {
                             // Price is only kept for wishes, so the collection sorts by date or name.
                             val sorts = if (wishlist) DexSort.entries else listOf(DexSort.Date, DexSort.Name)
@@ -344,6 +349,10 @@ internal fun DexCard(
                 Text(entry.species, style = Small, color = Fresh.InkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (!entry.owned) {
+                // A wish has no place yet, so its tile shows what it will need instead.
+                SpeciesCatalog.find(entry.species)?.let { s ->
+                    Text("${s.sunIcons} ${s.gritIcons}", style = Small, maxLines = 1)
+                }
                 Dex.price(entry.priceLow, entry.priceHigh)?.let {
                     Text(it, style = Small, color = Fresh.GreenDeep, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -359,6 +368,7 @@ fun DexDetailScreen(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onOpenEntry: (String) -> Unit,
+    onOpenSpecies: (String) -> Unit,
     onOpenPlant: (Long) -> Unit,
     onBreed: () -> Unit,
 ) {
@@ -575,7 +585,16 @@ fun DexDetailScreen(
 
             Text(e.name, style = MaterialTheme.typography.headlineLarge, color = Fresh.Ink, modifier = Modifier.padding(top = 18.dp))
             if (e.species.isNotBlank()) {
-                Text(e.species, style = MaterialTheme.typography.bodyLarge, color = Fresh.InkSoft)
+                // Tap the species for its dictionary page: care, and the other plants of it.
+                Text(
+                    "${e.species}  →",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Fresh.GreenDeep,
+                    modifier = Modifier.clickable { onOpenSpecies(Dictionary.keyOf(e.species)) },
+                )
+                SpeciesCatalog.find(e.species)?.let { s ->
+                    Text("${s.sunIcons} · ${s.gritIcons} · ${s.habitat.label}", style = Small, color = Fresh.InkSoft)
+                }
             }
             Spacer(Modifier.height(12.dp))
             val soldOn = e.soldOn
@@ -791,6 +810,24 @@ fun DexEditScreen(viewModel: DexEditViewModel, onDone: () -> Unit, onDeleted: ()
                 colors = softFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
             )
+            // The species papacti knows, as you type; anything else can still be typed in full.
+            val known = SpeciesCatalog.find(form.species)?.name
+            val suggestions = SpeciesCatalog.suggestions(form.species).filter { it.name != known || known != form.species.trim() }
+            if (suggestions.isNotEmpty() && form.species.trim() != known) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()),
+                ) {
+                    suggestions.forEach { s ->
+                        Pill(
+                            s.name,
+                            color = Fresh.Pastel,
+                            textColor = Fresh.GreenDeep,
+                            modifier = Modifier.clickable { viewModel.update(form.copy(species = s.name)) },
+                        )
+                    }
+                }
+            }
             if (owned) {
                 Spacer(Modifier.height(10.dp))
                 DateField("Got it on", acquired, viewModel::setAcquired)
