@@ -2,6 +2,7 @@ package dev.zakyymuh.timebox.ui.collection
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,7 +33,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,8 +45,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.zakyymuh.timebox.core.collection.DexPhotos
 import dev.zakyymuh.timebox.core.collection.DexShot
+import dev.zakyymuh.timebox.ui.common.Pill
 import dev.zakyymuh.timebox.ui.common.RoundButton
 import dev.zakyymuh.timebox.ui.common.softFieldColors
+import dev.zakyymuh.timebox.ui.sales.StoryShareButton
+import dev.zakyymuh.timebox.ui.sales.saleBorder
 import dev.zakyymuh.timebox.ui.theme.Fresh
 import dev.zakyymuh.timebox.ui.theme.Small
 
@@ -50,10 +58,21 @@ private val PhotoShape = RoundedCornerShape(28.dp)
 /**
  * A plant's photos, newest first: swipe through the big photo. Each note sits in a bubble
  * at the top, popping in the first time its photo is shown. Tap a photo to change its
- * note or delete it; the camera adds a photo.
+ * note, make it the default picture or delete it; pinch to zoom. The camera adds a photo.
+ * The photo whose file is [cover] wears a ★ Default tag. A plant up for sale is [framed] in
+ * rose, and [onShare] puts a round share button in the top-right corner; it gets the file of
+ * the photo shown (the cover when there are none).
  */
 @Composable
-fun PhotoDiary(shots: List<DexShot>, wished: Boolean, onAdd: () -> Unit, onEditNote: (DexShot) -> Unit) {
+fun PhotoDiary(
+    shots: List<DexShot>,
+    wished: Boolean,
+    onAdd: (() -> Unit)?,
+    onEditNote: ((DexShot) -> Unit)?,
+    cover: String? = null,
+    framed: Boolean = false,
+    onShare: ((file: String?) -> Unit)? = null,
+) {
     val pager = rememberPagerState { shots.size }
     // Ids whose bubble already popped, so swiping back does not pop it again.
     val popped = remember { mutableSetOf<Long>() }
@@ -62,11 +81,11 @@ fun PhotoDiary(shots: List<DexShot>, wished: Boolean, onAdd: () -> Unit, onEditN
     LaunchedEffect(newest) { if (newest != null) pager.scrollToPage(0) }
 
     Column {
-        Box {
+        Box(if (framed) Modifier.saleBorder(28.dp) else Modifier) {
             if (shots.isEmpty()) {
                 DexPhoto(
                     null,
-                    Modifier.fillMaxWidth().aspectRatio(1f).clip(PhotoShape).clickable(onClick = onAdd),
+                    Modifier.fillMaxWidth().aspectRatio(1f).clip(PhotoShape).then(if (onAdd != null) Modifier.clickable(onClick = onAdd) else Modifier),
                     wished = wished,
                     side = 1080,
                     emojiSize = 72.sp,
@@ -74,26 +93,47 @@ fun PhotoDiary(shots: List<DexShot>, wished: Boolean, onAdd: () -> Unit, onEditN
             } else {
                 HorizontalPager(state = pager, key = { shots[it].id }, pageSpacing = 12.dp) { page ->
                     val shot = shots[page]
-                    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(PhotoShape).clickable { onEditNote(shot) }) {
-                        DexPhoto(shot.file, Modifier.matchParentSize(), wished = wished, side = 1080, emojiSize = 72.sp)
+                    Box(
+                        Modifier.fillMaxWidth().aspectRatio(1f).clip(PhotoShape)
+                            .then(if (onEditNote != null) Modifier.clickable { onEditNote(shot) } else Modifier),
+                    ) {
+                        DexPhoto(shot.file, Modifier.matchParentSize().pinchToZoom(), wished = wished, side = 1080, emojiSize = 72.sp)
+                        if (shots.size > 1 && shot.file == cover) {
+                            Pill(
+                                "★ Default",
+                                color = Fresh.Page,
+                                textColor = Fresh.GreenDeep,
+                                modifier = Modifier.align(Alignment.BottomStart).padding(16.dp),
+                            )
+                        }
                         if (shot.note.isNotBlank()) {
                             NoteBubble(
                                 shot,
                                 showing = pager.currentPage == page,
                                 popped = popped,
-                                modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp, start = 24.dp, end = 24.dp),
+                                // Clear of the share button when there is one.
+                                modifier = Modifier.align(Alignment.TopCenter)
+                                    .padding(top = 16.dp, start = if (onShare != null) 68.dp else 24.dp, end = if (onShare != null) 68.dp else 24.dp),
                             )
                         }
                     }
                 }
             }
-            RoundButton(
-                glyph = "📷",
-                onClick = onAdd,
-                container = Fresh.Page,
-                description = "Add a photo",
-                modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
-            )
+            if (onAdd != null) {
+                RoundButton(
+                    glyph = "📷",
+                    onClick = onAdd,
+                    container = Fresh.Page,
+                    description = "Add a photo",
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                )
+            }
+            if (onShare != null) {
+                StoryShareButton(
+                    onClick = { onShare(shots.getOrNull(pager.currentPage)?.file ?: cover) },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
+                )
+            }
         }
         if (shots.isNotEmpty()) {
             val page = pager.currentPage.coerceIn(0, shots.lastIndex)
@@ -158,12 +198,21 @@ fun PhotoNoteDialog(
     hint: String? = null,
     /** Shown as "Delete photo" under the note, for a photo already in the diary. */
     onDelete: (() -> Unit)? = null,
+    /** Shown as "Make default picture", for a diary photo that is not the cover yet. */
+    onMakeDefault: (() -> Unit)? = null,
+    /** Shown as a round share button beside the title, for a diary photo. */
+    onShare: (() -> Unit)? = null,
 ) {
     var note by rememberSaveable { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Fresh.Page,
-        title = { Text(title) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, modifier = Modifier.weight(1f))
+                onShare?.let { ShareButton(it) }
+            }
+        },
         text = {
             Column {
                 TextField(
@@ -184,8 +233,13 @@ fun PhotoNoteDialog(
                     color = Fresh.InkSoft,
                     modifier = Modifier.padding(start = 4.dp, top = 6.dp),
                 )
-                onDelete?.let {
+                onMakeDefault?.let {
                     TextButton(onClick = it, modifier = Modifier.padding(top = 10.dp)) {
+                        Text("★  Make default picture", color = Fresh.GreenDeep)
+                    }
+                }
+                onDelete?.let {
+                    TextButton(onClick = it, modifier = Modifier.padding(top = if (onMakeDefault != null) 0.dp else 10.dp)) {
                         Text("Delete photo", color = MaterialTheme.colorScheme.error)
                     }
                 }
@@ -194,4 +248,30 @@ fun PhotoNoteDialog(
         confirmButton = { TextButton(onClick = { onSave(note) }) { Text(confirm) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** A pastel circle with the share mark: three dots joined by two lines. */
+@Composable
+private fun ShareButton(onClick: () -> Unit) {
+    val ink = Fresh.GreenDeep
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(Fresh.Pastel)
+            .clickable(onClickLabel = "Share this photo", onClick = onClick)
+            .semantics { contentDescription = "Share this photo" },
+    ) {
+        Canvas(Modifier.size(22.dp)) {
+            val dot = size.minDimension * 0.15f
+            val top = Offset(size.width * 0.78f, size.height * 0.2f)
+            val mid = Offset(size.width * 0.22f, size.height * 0.5f)
+            val bottom = Offset(size.width * 0.78f, size.height * 0.8f)
+            val line = size.minDimension * 0.09f
+            drawLine(ink, mid, top, strokeWidth = line, cap = StrokeCap.Round)
+            drawLine(ink, mid, bottom, strokeWidth = line, cap = StrokeCap.Round)
+            listOf(top, mid, bottom).forEach { drawCircle(ink, radius = dot, center = it) }
+        }
+    }
 }

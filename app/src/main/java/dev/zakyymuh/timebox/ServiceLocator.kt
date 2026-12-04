@@ -4,11 +4,13 @@ import android.content.Context
 import androidx.room.Room
 import dev.zakyymuh.timebox.data.ALL_MIGRATIONS
 import dev.zakyymuh.timebox.data.BreedingRepository
+import dev.zakyymuh.timebox.data.LightRepository
 import dev.zakyymuh.timebox.data.NoteRepository
 import dev.zakyymuh.timebox.data.DexRepository
 import dev.zakyymuh.timebox.data.PhotoStore
 import dev.zakyymuh.timebox.data.SoilRepository
 import dev.zakyymuh.timebox.data.PlantRepository
+import dev.zakyymuh.timebox.data.SaleRepository
 import dev.zakyymuh.timebox.data.TimeboxDatabase
 import java.time.Clock
 
@@ -62,6 +64,22 @@ object ServiceLocator {
         breedingRepository ?: synchronized(this) {
             breedingRepository ?: BreedingRepository(database(context).breedingDao(), database(context).dexDao(), clock)
                 .also { breedingRepository = it }
+        }
+
+    @Volatile
+    private var saleRepository: SaleRepository? = null
+
+    fun saleRepository(context: Context): SaleRepository =
+        saleRepository ?: synchronized(this) {
+            saleRepository ?: SaleRepository(database(context), clock).also { saleRepository = it }
+        }
+
+    @Volatile
+    private var lightRepository: LightRepository? = null
+
+    fun lightRepository(context: Context): LightRepository =
+        lightRepository ?: synchronized(this) {
+            lightRepository ?: LightRepository(database(context).lightDao(), clock).also { lightRepository = it }
         }
 
     fun noteRepository(context: Context): NoteRepository =

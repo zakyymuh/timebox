@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +23,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +33,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FabPosition
@@ -61,6 +67,7 @@ import dev.zakyymuh.timebox.core.collection.DexEntry
 import dev.zakyymuh.timebox.core.collection.DexForm
 import dev.zakyymuh.timebox.core.collection.DexShot
 import dev.zakyymuh.timebox.core.collection.DexSort
+import dev.zakyymuh.timebox.core.motor.Money
 import dev.zakyymuh.timebox.core.plants.Encyclopedia
 import dev.zakyymuh.timebox.ui.common.AddButton
 import dev.zakyymuh.timebox.ui.common.AddButtonClearance
@@ -69,6 +76,14 @@ import dev.zakyymuh.timebox.ui.common.RoundButton
 import dev.zakyymuh.timebox.ui.common.SoftCard
 import dev.zakyymuh.timebox.ui.common.TopBar
 import dev.zakyymuh.timebox.ui.plants.Choice
+import dev.zakyymuh.timebox.ui.sales.AskingPriceDialog
+import androidx.compose.foundation.layout.BoxScope
+import dev.zakyymuh.timebox.ui.sales.SoldDialog
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import dev.zakyymuh.timebox.ui.common.DateField
 import dev.zakyymuh.timebox.ui.common.softFieldColors
 import dev.zakyymuh.timebox.ui.theme.Fresh
@@ -78,6 +93,10 @@ import java.time.format.DateTimeFormatter
 
 private val sinceFormat = DateTimeFormatter.ofPattern("d MMM yyyy")
 
+/** A share card's subtitle: "#001 · Astrophytum asterias". */
+internal fun shareSubtitle(e: DexEntry): String =
+    listOfNotNull(Dex.label(e.number), e.species.takeIf { it.isNotBlank() }).joinToString(" · ")
+
 /** The dex: two tabs, a grid of numbered cards. Wishes are grey until you get them. */
 @Composable
 fun CollectionScreen(
@@ -86,13 +105,12 @@ fun CollectionScreen(
     onOpen: (Long) -> Unit,
     onAdd: (owned: Boolean) -> Unit,
 ) {
-    val entries by viewModel.entries.collectAsStateWithLifecycle()
+    val all by viewModel.lists.collectAsStateWithLifecycle()
     // Page 0 is the collection, page 1 the wishlist; swipe or tap a tab to move.
     val pager = rememberPagerState { 2 }
     val wishlist = pager.currentPage == 1
     val scope = rememberCoroutineScope()
     var sort by rememberSaveable { mutableStateOf(DexSort.Date) }
-    val all = entries
 
     Scaffold(
         containerColor = Fresh.Page,
@@ -109,10 +127,14 @@ fun CollectionScreen(
                     }
                 }
             }
-            if (all == null) return@Column
-            val owned = all.filter { it.owned }
-            val wished = all.filterNot { it.owned }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 20.dp)) {
+            val lists = all ?: return@Column
+            // A plant up for sale is on the Sales shelf, not here; the count matches the grid.
+            val owned = lists.grid
+            val wished = lists.wishlist
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+            ) {
                 Choice("Collection · ${owned.size}", selected = !wishlist) { scope.launch { pager.animateScrollToPage(0) } }
                 Choice("Wishlist · ${wished.size}", selected = wishlist) { scope.launch { pager.animateScrollToPage(1) } }
             }
@@ -182,20 +204,28 @@ private fun SortMenu(sort: DexSort, sorts: List<DexSort>, onPick: (DexSort) -> U
     }
 }
 
+/**
+ * A numbered card: photo, number, name, kind, and a wish's price. [overlay] is laid over
+ * the photo, in its box: the Sales shelf puts the price pill and share button there.
+ */
 @Composable
-private fun DexCard(entry: DexEntry, onClick: () -> Unit) {
+internal fun DexCard(
+    entry: DexEntry,
+    modifier: Modifier = Modifier,
+    overlay: @Composable BoxScope.() -> Unit = {},
+    onClick: () -> Unit,
+) {
     Column(
-        Modifier
+        modifier
             .clip(RoundedCornerShape(24.dp))
             .background(Fresh.Card)
             .clickable(onClick = onClick)
             .padding(8.dp),
     ) {
-        DexPhoto(
-            entry.photo,
-            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp)),
-            wished = !entry.owned,
-        )
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp))) {
+            DexPhoto(entry.photo, Modifier.matchParentSize(), wished = !entry.owned)
+            overlay()
+        }
         Column(Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
             Text(Dex.label(entry.number), style = Small, color = Fresh.InkSoft)
             Text(
@@ -224,9 +254,19 @@ fun DexDetailScreen(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onOpenEntry: (String) -> Unit,
+    onOpenPlant: (Long) -> Unit,
+    onBreed: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val shots by viewModel.shots.collectAsStateWithLifecycle()
+    val origin by viewModel.origin.collectAsStateWithLifecycle()
+    val children by viewModel.children.collectAsStateWithLifecycle()
+    var repotting by rememberSaveable { mutableStateOf(false) }
+    // The $ dialog, the asking-price dialog on the shelf, and the Sold pop-up.
+    var listing by rememberSaveable { mutableStateOf(false) }
+    var pricing by rememberSaveable { mutableStateOf(false) }
+    var selling by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     // The picked photos wait here while their note is asked for.
     var picked by remember { mutableStateOf<List<Uri>?>(null) }
@@ -260,9 +300,23 @@ fun DexDetailScreen(
                 viewModel.setNote(shot.id, note)
             },
             onDismiss = { editing = null },
+            onShare = state.entry?.let { e ->
+                {
+                    scope.launch { ShareCard.sharePlant(context, shot.file, e.name, shareSubtitle(e)) }
+                }
+            },
             onDelete = {
                 editing = null
                 deleting = shot
+            },
+            onMakeDefault = if (shot.file != state.entry?.photo) {
+                {
+                    editing = null
+                    viewModel.setCover(shot.id)
+                    Toast.makeText(context, "Set as the default picture", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                null
             },
         )
     }
@@ -282,6 +336,87 @@ fun DexDetailScreen(
         )
     }
 
+    val parent = state.entry
+    if (repotting && parent != null) {
+        var removeOld by rememberSaveable { mutableStateOf(false) }
+        CountDialog(
+            title = "Repot ${parent.name}",
+            text = "How many plants came out? Each joins your collection as ${parent.name}'s child.",
+            confirm = { "Add $it" },
+            onConfirm = { count ->
+                repotting = false
+                viewModel.repot(count, removeOld) { added ->
+                    Toast.makeText(context, "$added plants added from ${parent.name} 🌱", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDismiss = { repotting = false },
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { removeOld = !removeOld },
+            ) {
+                Checkbox(
+                    checked = removeOld,
+                    onCheckedChange = { removeOld = it },
+                    colors = CheckboxDefaults.colors(checkedColor = Fresh.GreenDeep),
+                )
+                Column {
+                    Text("The old pot is empty now", style = MaterialTheme.typography.bodyMedium, color = Fresh.Ink)
+                    Text("Removes ${parent.name} and its photos; the new plants keep its name.", style = Small, color = Fresh.InkSoft)
+                }
+            }
+        }
+    }
+
+    // In the collection: $ puts it on the Sales shelf, and it leaves the grid, so go back there.
+    val listable = state.entry?.takeIf { it.inGrid }
+    if (listing && listable != null) {
+        AskingPriceDialog(
+            title = "Put ${listable.name} up for sale",
+            asking = listable.askingPrice,
+            confirm = "Put up for sale",
+            onSave = { asking ->
+                listing = false
+                viewModel.setForSale(true, asking)
+                Toast.makeText(context, "${listable.name} is up for sale 💲", Toast.LENGTH_SHORT).show()
+                onBack()
+            },
+            onDismiss = { listing = false },
+        )
+    }
+    // On the shelf: change the asking price, or sell it.
+    val shelved = state.entry?.takeIf { it.inCollection && it.forSale }
+    if (pricing && shelved != null) {
+        AskingPriceDialog(
+            title = "Asking price for ${shelved.name}",
+            asking = shelved.askingPrice,
+            confirm = "Save",
+            onSave = { asking ->
+                pricing = false
+                viewModel.setForSale(true, asking)
+            },
+            onDismiss = { pricing = false },
+        )
+    }
+    if (selling && shelved != null) {
+        SoldDialog(
+            name = shelved.name,
+            asking = shelved.askingPrice,
+            onSold = { negotiated ->
+                selling = false
+                viewModel.sold(negotiated) { kept ->
+                    if (kept) {
+                        Toast.makeText(context, "Sold! 💲", Toast.LENGTH_SHORT).show()
+                        onBack()
+                    } else {
+                        Toast.makeText(context, "Couldn't save that sale", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onDismiss = { selling = false },
+        )
+    }
+
     // Deleted from the edit screen: nothing left to show here.
     LaunchedEffect(state) { if (state.loaded && state.entry == null) onBack() }
 
@@ -290,29 +425,66 @@ fun DexDetailScreen(
             Modifier.padding(insets).padding(horizontal = 20.dp).fillMaxSize().verticalScroll(rememberScrollState()),
         ) {
             val e = state.entry
+            // Up for sale: on the Sales shelf, with no Edit, Repot, Breed or $.
+            val onShelf = e != null && e.inCollection && e.forSale
             TopBar(title = e?.let { Dex.label(it.number) } ?: "", onBack = onBack) {
-                if (e != null) {
+                // A sold plant's page is read-only: no Edit, no new photos, no note changes.
+                if (e != null && !e.readOnly && !onShelf) {
                     Pill("Edit", color = Fresh.Card, modifier = Modifier.clickable(onClick = onEdit))
                 }
             }
             if (e == null) return@Column
 
-            PhotoDiary(shots ?: emptyList(), wished = !e.owned, onAdd = pick, onEditNote = { editing = it })
+            PhotoDiary(
+                shots ?: emptyList(),
+                wished = !e.owned,
+                onAdd = pick.takeUnless { e.readOnly },
+                onEditNote = if (e.readOnly) null else { shot -> editing = shot },
+                cover = e.photo,
+                framed = onShelf,
+                onShare = if (onShelf) {
+                    { file -> scope.launch { ShareCard.sharePlantForSale(context, file, e.name, e.askingPrice, shareSubtitle(e)) } }
+                } else {
+                    null
+                },
+            )
+            origin?.let { OriginCard(it, onOpenPlant, Modifier.fillMaxWidth().padding(top = 12.dp)) }
 
             Text(e.name, style = MaterialTheme.typography.headlineLarge, color = Fresh.Ink, modifier = Modifier.padding(top = 18.dp))
             if (e.species.isNotBlank()) {
                 Text(e.species, style = MaterialTheme.typography.bodyLarge, color = Fresh.InkSoft)
             }
             Spacer(Modifier.height(12.dp))
+            val soldOn = e.soldOn
             Pill(
-                text = if (e.owned) {
-                    e.acquired?.let { "In your collection since ${it.format(sinceFormat)}" } ?: "In your collection"
-                } else {
-                    "On your wishlist"
+                text = when {
+                    soldOn != null -> "Sold on ${soldOn.format(sinceFormat)}"
+                    e.owned -> e.acquired?.let { "In your collection since ${it.format(sinceFormat)}" } ?: "In your collection"
+                    else -> "On your wishlist"
                 },
-                color = if (e.owned) Fresh.Pastel else Fresh.Card,
-                textColor = if (e.owned) Fresh.GreenDeep else Fresh.InkSoft,
+                color = if (e.inCollection) Fresh.Pastel else Fresh.Card,
+                textColor = if (e.inCollection) Fresh.GreenDeep else Fresh.InkSoft,
             )
+            if (onShelf) {
+                // Tap to change the asking price.
+                SoftCard(
+                    color = Fresh.Pastel,
+                    corner = 20.dp,
+                    onClick = { pricing = true },
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                ) {
+                    Text("Asking price", style = Label, color = Fresh.GreenDeep.copy(alpha = 0.75f))
+                    Text(
+                        e.askingPrice?.let { Money.rupiah(it) } ?: "No price set",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Fresh.GreenDeep,
+                    )
+                    val since = e.forSaleSince
+                    if (since != null) {
+                        Text("For sale since ${since.format(sinceFormat)}", style = Small, color = Fresh.GreenDeep.copy(alpha = 0.75f))
+                    }
+                }
+            }
             if (!e.owned) {
                 Dex.price(e.priceLow, e.priceHigh)?.let { price ->
                     SoftCard(color = Fresh.Pastel, corner = 20.dp, modifier = Modifier.padding(top = 12.dp)) {
@@ -336,6 +508,66 @@ fun DexDetailScreen(
                 }
             }
 
+            PlantList("Children", children, onOpenPlant, Modifier.padding(top = 20.dp))
+
+            if (onShelf) {
+                Spacer(Modifier.height(24.dp))
+                Button(
+                    onClick = { selling = true },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = Fresh.Ink, contentColor = Fresh.Page),
+                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                ) {
+                    Text("Sold", style = MaterialTheme.typography.labelLarge)
+                }
+                // Quiet on purpose, but still a real button with a full touch target.
+                TextButton(
+                    onClick = {
+                        viewModel.setForSale(false, e.askingPrice)
+                        Toast.makeText(context, "Back in your collection", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp).heightIn(min = 44.dp),
+                ) {
+                    Text("Cancel sale", color = Fresh.InkSoft, fontSize = 14.sp)
+                }
+            }
+            if (e.inGrid) {
+                Spacer(Modifier.height(24.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = { repotting = true },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = Fresh.Ink, contentColor = Fresh.Page),
+                        modifier = Modifier.weight(1f).height(56.dp),
+                    ) {
+                        Text("🪴  Repot", style = MaterialTheme.typography.labelLarge)
+                    }
+                    OutlinedButton(
+                        onClick = onBreed,
+                        shape = CircleShape,
+                        border = BorderStroke(1.5.dp, Fresh.Ink),
+                        modifier = Modifier.weight(1f).height(56.dp),
+                    ) {
+                        Text("❤️  Breed", style = MaterialTheme.typography.labelLarge, color = Fresh.Ink)
+                    }
+                    // $: put it up for sale. A fixed circle beside the two wide buttons.
+                    OutlinedButton(
+                        onClick = { listing = true },
+                        shape = CircleShape,
+                        border = BorderStroke(1.5.dp, Fresh.Green),
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.size(56.dp).semantics { contentDescription = "Put up for sale" },
+                    ) {
+                        Text(
+                            "\$",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Fresh.Ink,
+                            modifier = Modifier.clearAndSetSemantics {},
+                        )
+                    }
+                }
+            }
             if (!e.owned) {
                 Spacer(Modifier.height(24.dp))
                 Button(

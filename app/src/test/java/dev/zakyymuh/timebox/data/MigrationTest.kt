@@ -294,4 +294,157 @@ class MigrationTest {
         assertEquals("1126001", cross.code)
         assertEquals(dev.zakyymuh.timebox.core.collection.CrossOutcome.Waiting, cross.outcome)
     }
+
+    @Test
+    fun `the upgrade to 13 keeps the collection and adds an empty origin table that works`() = runTest {
+        createVersion1()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(12) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = error("the v1 file must already exist")
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        ALL_MIGRATIONS.filter { it.endVersion <= 12 }.forEach { it.migrate(db) }
+                    }
+                })
+                .build(),
+        )
+        helper.writableDatabase.execSQL(
+            "INSERT INTO dex (id, number, name, species, owned, photo, acquired, note, createdAt, priceLow, priceHigh) VALUES (1, 1, 'Kikko', '', 1, NULL, '$day', '', 0, NULL, NULL)",
+        )
+        helper.close()
+
+        val current = openCurrent()
+        assertEquals(listOf("Kikko"), current.dexDao().entries().map { it.name })
+        assertEquals(emptyList<Any>(), current.dexDao().childrenFlow(1).first())
+        val kid = current.dexDao().insert(
+            DexEntity(number = 2, name = "Kikko #1", species = "", owned = true, photo = null, acquired = day, note = "", createdAt = Instant.EPOCH),
+        )
+        current.dexDao().insertOrigin(DexOriginEntity(kid, 1, null, "Kikko", null, null))
+        assertEquals(listOf(kid), current.dexDao().childrenFlow(1).first().map { it.id })
+    }
+
+    @Test
+    fun `the upgrade to 14 keeps each plant's photo, not pinned`() = runTest {
+        createVersion1()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(13) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = error("the v1 file must already exist")
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        ALL_MIGRATIONS.filter { it.endVersion <= 13 }.forEach { it.migrate(db) }
+                    }
+                })
+                .build(),
+        )
+        helper.writableDatabase.execSQL(
+            "INSERT INTO dex (id, number, name, species, owned, photo, acquired, note, createdAt, priceLow, priceHigh) VALUES (1, 1, 'Kikko', '', 1, 'k.jpg', '$day', '', 0, NULL, NULL)",
+        )
+        helper.close()
+
+        val kikko = openCurrent().dexDao().entries().single()
+        assertEquals("k.jpg", kikko.photo)
+        assertFalse(kikko.coverPinned)
+    }
+
+    @Test
+    fun `the upgrade to 15 keeps each plant, not for sale, and adds an empty sale table that works`() = runTest {
+        createVersion1()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(14) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = error("the v1 file must already exist")
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        ALL_MIGRATIONS.filter { it.endVersion <= 14 }.forEach { it.migrate(db) }
+                    }
+                })
+                .build(),
+        )
+        helper.writableDatabase.execSQL(
+            "INSERT INTO dex (id, number, name, species, owned, photo, acquired, note, createdAt, priceLow, priceHigh, coverPinned) VALUES (1, 1, 'Kikko', '', 1, 'k.jpg', '$day', '', 0, NULL, NULL, 0)",
+        )
+        helper.close()
+
+        val current = openCurrent()
+        val kikko = current.dexDao().entries().single()
+        assertEquals("k.jpg", kikko.photo)
+        assertFalse(kikko.forSale)
+        assertEquals(null, kikko.askingPrice)
+        assertEquals(null, kikko.soldOn)
+
+        current.saleDao().insert(
+            SaleEntity(dexId = 1, plantName = "Kikko", kind = "PUP", quantity = 2, price = 50_000, soldOn = day, note = "", createdAt = Instant.EPOCH),
+        )
+        val sale = current.saleDao().salesFlow().first().single()
+        assertEquals(1L, sale.dexId)
+        assertEquals(50_000L, sale.price)
+    }
+
+    @Test
+    fun `the upgrade to 16 keeps each plant, its sale state and its sales, with no for-sale date`() = runTest {
+        createVersion1()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(15) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = error("the v1 file must already exist")
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        ALL_MIGRATIONS.filter { it.endVersion <= 15 }.forEach { it.migrate(db) }
+                    }
+                })
+                .build(),
+        )
+        helper.writableDatabase.execSQL(
+            "INSERT INTO dex (id, number, name, species, owned, photo, acquired, note, createdAt, priceLow, priceHigh, coverPinned, forSale, askingPrice, soldOn) " +
+                "VALUES (1, 1, 'Kikko', '', 1, 'k.jpg', '$day', '', 0, NULL, NULL, 0, 1, 150000, NULL)",
+        )
+        helper.writableDatabase.execSQL(
+            "INSERT INTO dex (id, number, name, species, owned, photo, acquired, note, createdAt, priceLow, priceHigh, coverPinned, forSale, askingPrice, soldOn) " +
+                "VALUES (2, 2, 'Astro', '', 1, NULL, '$day', '', 0, NULL, NULL, 0, 0, NULL, '$day')",
+        )
+        helper.writableDatabase.execSQL(
+            "INSERT INTO sale (dexId, plantName, kind, quantity, price, soldOn, note, createdAt) VALUES (2, 'Astro', 'WHOLE', 1, 90000, '$day', '', 0)",
+        )
+        helper.close()
+
+        val current = openCurrent()
+        val (kikko, astro) = current.dexDao().entries()
+        assertTrue(kikko.forSale)
+        assertEquals(150_000L, kikko.askingPrice)
+        assertEquals(null, kikko.forSaleSince)
+        assertEquals(day, astro.soldOn)
+        assertEquals(90_000L, current.saleDao().salesFlow().first().single().price)
+
+        current.dexDao().update(kikko.copy(forSaleSince = day))
+        assertEquals(day, current.dexDao().entry(1)!!.forSaleSince)
+    }
+
+    @Test
+    fun `the upgrade to 17 keeps the collection and adds an empty light table that works`() = runTest {
+        createVersion1()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(16) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = error("the v1 file must already exist")
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        ALL_MIGRATIONS.filter { it.endVersion <= 16 }.forEach { it.migrate(db) }
+                    }
+                })
+                .build(),
+        )
+        helper.writableDatabase.execSQL(
+            "INSERT INTO dex (id, number, name, species, owned, photo, acquired, note, createdAt, priceLow, priceHigh, coverPinned, forSale, askingPrice, soldOn, forSaleSince) " +
+                "VALUES (1, 1, 'Kikko', '', 1, 'k.jpg', '$day', '', 0, NULL, NULL, 0, 0, NULL, NULL, NULL)",
+        )
+        helper.close()
+
+        val current = openCurrent()
+        assertEquals("Kikko", current.dexDao().entries().single().name)
+        assertEquals(emptyList<LightReadingEntity>(), current.lightDao().all())
+        current.lightDao().insert(LightReadingEntity(lux = 3_100f, band = "Medium", takenAt = Instant.EPOCH))
+        assertEquals(listOf(3_100f), current.lightDao().all().map { it.lux })
+    }
 }

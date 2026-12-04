@@ -5,9 +5,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.zakyymuh.timebox.core.collection.DexEntry
 import dev.zakyymuh.timebox.core.collection.DexForm
+import dev.zakyymuh.timebox.core.collection.DexOrigin
 import dev.zakyymuh.timebox.core.collection.DexShot
+import dev.zakyymuh.timebox.core.collection.Dex
 import dev.zakyymuh.timebox.data.DexRepository
 import dev.zakyymuh.timebox.data.PhotoStore
+import dev.zakyymuh.timebox.data.SaleRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -17,9 +20,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-/** The grid. Null until loaded, so the empty message never flashes. */
+/** The collection page's grid (a plant up for sale sits under Sales instead) and the wishlist. */
+data class CollectionLists(val grid: List<DexEntry>, val wishlist: List<DexEntry>)
+
+/** The two tabs. Null until loaded, so the empty message never flashes. */
 class CollectionViewModel(repo: DexRepository) : ViewModel() {
-    val entries: StateFlow<List<DexEntry>?> = repo.entriesFlow()
+    val lists: StateFlow<CollectionLists?> = repo.entriesFlow()
+        .map { all -> CollectionLists(grid = Dex.grid(all), wishlist = all.filterNot { it.owned }) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 }
 
@@ -31,6 +38,7 @@ class DexDetailViewModel(
     private val repo: DexRepository,
     private val photos: PhotoStore,
     private val id: Long,
+    private val sales: SaleRepository,
 ) : ViewModel() {
     val state: StateFlow<DexDetailState> = repo.entriesFlow()
         .map { list -> DexDetailState(loaded = true, entry = list.firstOrNull { it.id == id }) }
@@ -40,12 +48,56 @@ class DexDetailViewModel(
     val shots: StateFlow<List<DexShot>?> = repo.photosFlow(id)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** Where this plant came from; null for one simply got. */
+    val origin: StateFlow<DexOrigin?> = repo.originFlow(id)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Plants repotted out of this one or grown from its crosses. */
+    val children: StateFlow<List<DexEntry>> = repo.childrenFlow(id)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private var busy = false
+
     fun gotIt() {
         viewModelScope.launch { repo.gotIt(id) }
     }
 
+    /** Repots into [count] new plants; [onDone] gets how many were added. */
+    fun repot(count: Int, removeParent: Boolean, onDone: (Int) -> Unit) {
+        if (busy) return
+        busy = true
+        viewModelScope.launch {
+            val added = repo.repot(id, count, removeParent).size
+            busy = false
+            onDone(added)
+        }
+    }
+
+    /** Puts it up for sale at [asking] (or changes the price), or with false takes it back into the collection. */
+    fun setForSale(forSale: Boolean, asking: Long?) {
+        viewModelScope.launch { sales.setForSale(id, forSale, asking) }
+    }
+
+    /**
+     * Sold today, at [negotiated] or else the asking price. [onDone] gets whether the sale was
+     * kept (false with no price at all, or a plant already sold).
+     */
+    fun sold(negotiated: Long?, onDone: (Boolean) -> Unit) {
+        if (busy) return
+        busy = true
+        viewModelScope.launch {
+            val kept = sales.sold(id, negotiated) != null
+            busy = false
+            onDone(kept)
+        }
+    }
+
     fun setNote(photoId: Long, note: String) {
         viewModelScope.launch { repo.setPhotoNote(photoId, note) }
+    }
+
+    fun setCover(photoId: Long) {
+        viewModelScope.launch { repo.setCover(photoId) }
     }
 
     fun deletePhoto(photoId: Long) {

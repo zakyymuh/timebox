@@ -3,12 +3,15 @@ package dev.zakyymuh.timebox.ui.dashboard
 import androidx.room.Room
 import dev.zakyymuh.timebox.TestClock
 import dev.zakyymuh.timebox.core.collection.DexForm
+import dev.zakyymuh.timebox.core.collection.SaleForm
+import dev.zakyymuh.timebox.core.collection.SaleKind
 import dev.zakyymuh.timebox.core.plants.DayMark
 import dev.zakyymuh.timebox.core.plants.PlantColour
 import dev.zakyymuh.timebox.core.plants.PlantForm
 import dev.zakyymuh.timebox.core.plants.FunFacts
 import dev.zakyymuh.timebox.data.DexRepository
 import dev.zakyymuh.timebox.data.PlantRepository
+import dev.zakyymuh.timebox.data.SaleRepository
 import dev.zakyymuh.timebox.data.TimeboxDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -29,6 +32,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.random.Random
 
@@ -44,6 +48,7 @@ class DashboardViewModelTest {
     private lateinit var db: TimeboxDatabase
     private lateinit var plants: PlantRepository
     private lateinit var dex: DexRepository
+    private lateinit var sales: SaleRepository
 
     @Before
     fun setUp() {
@@ -52,6 +57,7 @@ class DashboardViewModelTest {
             .allowMainThreadQueries().build()
         plants = PlantRepository(db.plantDao(), clock)
         dex = DexRepository(db.dexDao(), clock) {}
+        sales = SaleRepository(db, clock)
     }
 
     @After
@@ -60,7 +66,7 @@ class DashboardViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun vm(random: Random = Random(1)) = DashboardViewModel(plants, dex, clock, random)
+    private fun vm(random: Random = Random(1)) = DashboardViewModel(plants, dex, sales, clock, random)
 
     private suspend fun DashboardViewModel.await(check: (DashboardState) -> Boolean) =
         withTimeout(5_000) { state.first(check) }
@@ -80,6 +86,28 @@ class DashboardViewModelTest {
         dex.add(DexForm("Variegata"), owned = false, photo = null)
         dex.add(DexForm("Aloe"), owned = true, photo = null)
         assertEquals("2 plants", vm().await { it.owned == "2 plants" }.owned)
+    }
+
+    @Test
+    fun `a sold plant is not counted or used as the cover`() = runBlocking {
+        val sold = dex.add(DexForm("Greenovia"), owned = true, photo = "g.jpg")
+        dex.add(DexForm("Aloe"), owned = true, photo = "a.jpg")
+        sales.record(sold, SaleForm(SaleKind.WHOLE, price = 150_000, soldOn = LocalDate.of(2026, 11, 7)))
+        assertEquals("1 plant", vm().await { it.owned == "1 plant" }.owned)
+        val covers = (1..12).map { seed -> vm(Random(seed)).await { it.cover != null }.cover }.toSet()
+        assertEquals(setOf("a.jpg"), covers)
+    }
+
+    @Test
+    fun `sales line is nothing sold yet with no sales`() = runBlocking {
+        assertEquals("Nothing sold yet", vm().await { it.date != null }.sales)
+    }
+
+    @Test
+    fun `sales line shows this month's total`() = runBlocking {
+        val id = dex.add(DexForm("Astro"), owned = true, photo = null)
+        sales.record(id, SaleForm(SaleKind.PUP, quantity = 3, price = 420_000, soldOn = LocalDate.of(2026, 11, 2)))
+        assertEquals("Rp 420.000 this month", vm().await { it.sales == "Rp 420.000 this month" }.sales)
     }
 
     @Test

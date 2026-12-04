@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -27,6 +28,8 @@ import dev.zakyymuh.timebox.ui.collection.DexDetailViewModel
 import dev.zakyymuh.timebox.ui.collection.DexEditScreen
 import dev.zakyymuh.timebox.ui.collection.DexEditViewModel
 import dev.zakyymuh.timebox.ui.dashboard.DashboardScreen
+import dev.zakyymuh.timebox.ui.sales.SalesScreen
+import dev.zakyymuh.timebox.ui.sales.SalesViewModel
 import dev.zakyymuh.timebox.ui.breeding.BreedingDetailScreen
 import dev.zakyymuh.timebox.ui.breeding.BreedingDetailViewModel
 import dev.zakyymuh.timebox.ui.breeding.BreedingListScreen
@@ -34,6 +37,7 @@ import dev.zakyymuh.timebox.ui.breeding.BreedingListViewModel
 import dev.zakyymuh.timebox.ui.breeding.BreedingNewScreen
 import dev.zakyymuh.timebox.ui.breeding.BreedingNewViewModel
 import dev.zakyymuh.timebox.ui.soil.AirSpaceScreen
+import dev.zakyymuh.timebox.ui.light.LightScreen
 import dev.zakyymuh.timebox.ui.soil.AirSpaceViewModel
 import dev.zakyymuh.timebox.ui.soil.SoilHistoryScreen
 import dev.zakyymuh.timebox.ui.soil.SoilHistoryViewModel
@@ -87,6 +91,7 @@ fun AppNav(start: String?) {
                         DashboardViewModel(
                             plants = ServiceLocator.plantRepository(context),
                             dex = ServiceLocator.dexRepository(context),
+                            sales = ServiceLocator.saleRepository(context),
                             clock = ServiceLocator.clock,
                         )
                     }
@@ -104,11 +109,24 @@ fun AppNav(start: String?) {
                 viewModel = vm,
                 soil = soil,
                 onOpenSoil = { entry.ifResumed { nav.go(Destinations.SOIL) } },
+                onOpenLight = { entry.ifResumed { nav.go(Destinations.LIGHT) } },
                 crosses = crosses,
                 onOpenBreeding = { entry.ifResumed { nav.go(Destinations.BREEDING) } },
                 onOpenPlants = { entry.ifResumed { nav.go(Destinations.PLANTS) } },
                 onOpenCollection = { entry.ifResumed { nav.go(Destinations.COLLECTION) } },
                 onOpenHistory = { entry.ifResumed { nav.go(Destinations.HISTORY) } },
+                onOpenSales = { entry.ifResumed { nav.go(Destinations.SALES) } },
+            )
+        }
+
+        composable(Destinations.SALES) { entry ->
+            val vm: SalesViewModel = viewModel(
+                factory = viewModelFactory { initializer { SalesViewModel(ServiceLocator.saleRepository(context)) } },
+            )
+            SalesScreen(
+                viewModel = vm,
+                onBack = { entry.ifResumed { nav.popBackStack() } },
+                onOpenPlant = { id -> entry.ifResumed { nav.go(Destinations.dex(id)) } },
             )
         }
 
@@ -124,19 +142,25 @@ fun AppNav(start: String?) {
             )
         }
 
-        composable(Destinations.BREEDING_NEW) { entry ->
+        composable(
+            route = Destinations.BREEDING_NEW_ROUTE,
+            arguments = listOf(navArgument("mother") { type = NavType.LongType; defaultValue = 0L }),
+        ) { entry ->
+            val mother = entry.arguments?.getLong("mother")?.takeIf { it != 0L }
             val vm: BreedingNewViewModel = viewModel(
                 factory = viewModelFactory {
-                    initializer { BreedingNewViewModel(ServiceLocator.breedingRepository(context), ServiceLocator.dexRepository(context)) }
+                    initializer {
+                        BreedingNewViewModel(ServiceLocator.breedingRepository(context), ServiceLocator.dexRepository(context), mother)
+                    }
                 },
             )
             BreedingNewScreen(
                 viewModel = vm,
                 onBack = { entry.ifResumed { nav.popBackStack() } },
-                // Show the new cross, with the list underneath for Back.
+                // Show the new cross in this screen's place, so Back goes where Breed was tapped.
                 onSaved = { id ->
                     entry.ifResumed {
-                        nav.navigate(Destinations.cross(id)) { popUpTo(Destinations.BREEDING) }
+                        nav.navigate(Destinations.cross(id)) { popUpTo(Destinations.BREEDING_NEW_ROUTE) { inclusive = true } }
                     }
                 },
             )
@@ -202,6 +226,17 @@ fun AppNav(start: String?) {
             )
         }
 
+        composable(Destinations.LIGHT) { entry ->
+            val readings by remember { ServiceLocator.lightRepository(context).readingsFlow() }
+                .collectAsStateWithLifecycle(initialValue = emptyList())
+            LightScreen(
+                readings = readings,
+                onBack = { entry.ifResumed { nav.popBackStack() } },
+                onSave = { ServiceLocator.lightRepository(context).save(it) },
+                onClear = { ServiceLocator.lightRepository(context).clear() },
+            )
+        }
+
         composable(Destinations.SOIL_HISTORY) { entry ->
             val vm: SoilHistoryViewModel = viewModel(
                 factory = viewModelFactory { initializer { SoilHistoryViewModel(ServiceLocator.soilRepository(context)) } },
@@ -229,7 +264,12 @@ fun AppNav(start: String?) {
             val vm: DexDetailViewModel = viewModel(
                 factory = viewModelFactory {
                     initializer {
-                        DexDetailViewModel(ServiceLocator.dexRepository(context), ServiceLocator.photoStore(context), id)
+                        DexDetailViewModel(
+                            ServiceLocator.dexRepository(context),
+                            ServiceLocator.photoStore(context),
+                            id,
+                            ServiceLocator.saleRepository(context),
+                        )
                     }
                 },
             )
@@ -238,6 +278,9 @@ fun AppNav(start: String?) {
                 onBack = { entry.ifResumed { nav.popBackStack() } },
                 onEdit = { entry.ifResumed { nav.go(Destinations.dexEdit(id, owned = true)) } },
                 onOpenEntry = { info -> entry.ifResumed { nav.go(Destinations.entry(info)) } },
+                // Plain navigate, not go: a child's page opens on top of its parent's.
+                onOpenPlant = { plant -> entry.ifResumed { nav.navigate(Destinations.dex(plant)) } },
+                onBreed = { entry.ifResumed { nav.go(Destinations.breedingNew(id)) } },
             )
         }
 

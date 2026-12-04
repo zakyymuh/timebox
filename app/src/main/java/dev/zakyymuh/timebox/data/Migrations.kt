@@ -153,5 +153,62 @@ val MIGRATION_11_12 = object : Migration(11, 12) {
     }
 }
 
+/** Version 12 → 13: a plant can remember where it came from. Only creates a table. */
+val MIGRATION_12_13 = object : Migration(12, 13) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `dex_origin` (`dexId` INTEGER NOT NULL, `motherId` INTEGER, `fatherId` INTEGER, " +
+                "`motherName` TEXT NOT NULL, `fatherName` TEXT, `crossId` INTEGER, PRIMARY KEY(`dexId`), " +
+                "FOREIGN KEY(`dexId`) REFERENCES `dex`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                "FOREIGN KEY(`motherId`) REFERENCES `dex`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL , " +
+                "FOREIGN KEY(`fatherId`) REFERENCES `dex`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL , " +
+                "FOREIGN KEY(`crossId`) REFERENCES `breeding`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_dex_origin_motherId` ON `dex_origin` (`motherId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_dex_origin_fatherId` ON `dex_origin` (`fatherId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_dex_origin_crossId` ON `dex_origin` (`crossId`)")
+    }
+}
+
+/** Version 13 → 14: a plant's default picture can be chosen, so newer photos stop replacing it. */
+val MIGRATION_13_14 = object : Migration(13, 14) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `dex` ADD COLUMN `coverPinned` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+/** Version 14 → 15: plants can be up for sale, and every sale is kept. Every row kept. */
+val MIGRATION_14_15 = object : Migration(14, 15) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `dex` ADD COLUMN `forSale` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `dex` ADD COLUMN `askingPrice` INTEGER")
+        db.execSQL("ALTER TABLE `dex` ADD COLUMN `soldOn` TEXT")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `sale` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `dexId` INTEGER, " +
+                "`plantName` TEXT NOT NULL, `kind` TEXT NOT NULL, `quantity` INTEGER NOT NULL, `price` INTEGER NOT NULL, " +
+                "`soldOn` TEXT NOT NULL, `note` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                "FOREIGN KEY(`dexId`) REFERENCES `dex`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_sale_dexId` ON `sale` (`dexId`)")
+    }
+}
+
+/** Version 15 → 16: a for-sale plant remembers the day it went up for sale. Every row kept. */
+val MIGRATION_15_16 = object : Migration(15, 16) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `dex` ADD COLUMN `forSaleSince` TEXT")
+    }
+}
+
+/** Version 16 → 17: Light check readings can be saved. Every row kept. */
+val MIGRATION_16_17 = object : Migration(16, 17) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `light_readings` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`lux` REAL NOT NULL, `band` TEXT NOT NULL, `takenAt` INTEGER NOT NULL)",
+        )
+    }
+}
+
 /** Every migration, in order, for the app and its tests. */
-val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
