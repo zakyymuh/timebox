@@ -20,10 +20,12 @@ import android.graphics.Typeface
 import android.os.Build
 import android.text.TextPaint
 import android.text.TextUtils
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import dev.zakyymuh.timebox.ServiceLocator
 import dev.zakyymuh.timebox.core.collection.Story
 import dev.zakyymuh.timebox.core.motor.Money
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -98,8 +100,23 @@ object ShareCard {
     private suspend fun load(context: Context, file: String?): Bitmap? =
         file?.let { ServiceLocator.photoStore(context).load(it, H) }
 
-    /** Draws the card, writes it to cache/share and opens the share sheet. */
+    /**
+     * Draws the card, writes it to cache/share and opens the share sheet. A card that can't be
+     * made (cache full, out of memory) says so instead of crashing the app.
+     */
     private suspend fun share(context: Context, title: String, draw: (Canvas) -> Unit) {
+        try {
+            shareOrThrow(context, title, draw)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Toast.makeText(context, "Couldn't make the share card", Toast.LENGTH_SHORT).show()
+        } catch (e: OutOfMemoryError) {
+            Toast.makeText(context, "Couldn't make the share card", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private suspend fun shareOrThrow(context: Context, title: String, draw: (Canvas) -> Unit) {
         val file = withContext(Dispatchers.Default) {
             val card = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(card)
