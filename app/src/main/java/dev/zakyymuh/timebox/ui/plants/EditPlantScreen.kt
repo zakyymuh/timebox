@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +44,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.zakyymuh.timebox.core.plants.PlantColour
 import dev.zakyymuh.timebox.core.plants.PlantForm
 import dev.zakyymuh.timebox.ui.common.DateField
+import dev.zakyymuh.timebox.ui.location.LocationPicker
+import dev.zakyymuh.timebox.ui.location.LocationRow
+import dev.zakyymuh.timebox.ui.location.MoveDialog
+import dev.zakyymuh.timebox.ui.location.MovesSection
 import dev.zakyymuh.timebox.ui.common.TopBar
 import dev.zakyymuh.timebox.ui.common.softFieldColors
 import dev.zakyymuh.timebox.ui.common.SectionTitle
@@ -56,7 +61,24 @@ fun EditPlantScreen(viewModel: EditPlantViewModel, onDone: () -> Unit) {
     val form by viewModel.form.collectAsStateWithLifecycle()
     val canSave by viewModel.canSave.collectAsStateWithLifecycle()
     val loaded by viewModel.loaded.collectAsStateWithLifecycle()
+    val location by viewModel.location.collectAsStateWithLifecycle()
+    val moves by viewModel.moves.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf(false) }
+    var moving by rememberSaveable { mutableStateOf(false) }
+
+    if (moving) {
+        MoveDialog(
+            title = "Move ${form.name.trim()}",
+            choices = listOf(location.other),
+            initial = location.other,
+            today = viewModel.todayDate(),
+            onMove = { to, on, note ->
+                moving = false
+                viewModel.move(to, on, note)
+            },
+            onDismiss = { moving = false },
+        )
+    }
 
     LifecycleResumeEffect(Unit) {
         viewModel.refresh()
@@ -106,6 +128,14 @@ fun EditPlantScreen(viewModel: EditPlantViewModel, onDone: () -> Unit) {
                 DateField("Water on", form.onceDate) { viewModel.update(form.copy(onceDate = it)) }
             }
 
+            SectionTitle("Lives at")
+            if (viewModel.isNew) {
+                LocationPicker(location, viewModel::setLocation)
+            } else {
+                // A move is logged with its day; Save never moves a plant.
+                LocationRow(location, onMove = { moving = true })
+            }
+
             Spacer(Modifier.height(28.dp))
             Button(
                 onClick = { viewModel.save(onDone) },
@@ -126,6 +156,7 @@ fun EditPlantScreen(viewModel: EditPlantViewModel, onDone: () -> Unit) {
                 TextButton(onClick = { confirmDelete = true }, modifier = Modifier.padding(top = 8.dp)) {
                     Text("Delete plant", color = Fresh.Error)
                 }
+                MovesSection(form.name.trim(), moves, onDelete = { move -> viewModel.deleteMove(move.id) })
             }
             Spacer(Modifier.height(24.dp))
         }

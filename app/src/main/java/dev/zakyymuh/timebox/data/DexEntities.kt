@@ -13,6 +13,8 @@ import androidx.room.Update
 import dev.zakyymuh.timebox.core.collection.DexEntry
 import dev.zakyymuh.timebox.core.collection.DexOrigin
 import dev.zakyymuh.timebox.core.collection.DexShot
+import dev.zakyymuh.timebox.core.location.Location
+import dev.zakyymuh.timebox.core.location.Moves
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
 import java.time.LocalDate
@@ -45,8 +47,13 @@ data class DexEntity(
     val soldOn: LocalDate? = null,
     /** The day it went up for sale (v16); null when not for sale. */
     val forSaleSince: LocalDate? = null,
+    /** Where it lives (v18), a copy of its newest move; null for a wish. */
+    val location: String? = null,
 ) {
-    fun toModel() = DexEntry(id, number, name, species, owned, photo, acquired, note, priceLow, priceHigh, forSale, askingPrice, soldOn, forSaleSince)
+    fun toModel() = DexEntry(
+        id, number, name, species, owned, photo, acquired, note, priceLow, priceHigh, forSale, askingPrice, soldOn, forSaleSince,
+        location = Location.of(location),
+    )
 }
 
 /**
@@ -130,10 +137,18 @@ interface DexDao {
     @Insert
     suspend fun insertOrigin(origin: DexOriginEntity)
 
-    /** Adds [children] together, each with a copy of [origin] pointing at it. Returns their ids. */
+    /**
+     * Adds [children] together, each with a copy of [origin] pointing at it and a copy of
+     * [registered] starting its move log. Returns their ids.
+     */
     @Transaction
-    suspend fun insertChildren(children: List<DexEntity>, origin: DexOriginEntity): List<Long> =
-        children.map { child -> insert(child).also { insertOrigin(origin.copy(dexId = it)) } }
+    suspend fun insertChildren(children: List<DexEntity>, origin: DexOriginEntity, registered: MoveEntity): List<Long> =
+        children.map { child ->
+            insert(child).also {
+                insertOrigin(origin.copy(dexId = it))
+                insertMove(registered.copy(dexId = it))
+            }
+        }
 
     @Query("SELECT * FROM dex_origin WHERE dexId = :id")
     fun originFlow(id: Long): Flow<DexOriginEntity?>
@@ -167,4 +182,54 @@ interface DexDao {
 
     @Query("DELETE FROM dex_photo WHERE id = :photoId")
     suspend fun deletePhoto(photoId: Long)
+
+    @Insert
+    suspend fun insertMove(move: MoveEntity): Long
+
+    /** [id]'s move log, in no particular order: :core sorts it. */
+    @Query("SELECT * FROM move WHERE dexId = :id")
+    fun movesFlow(id: Long): Flow<List<MoveEntity>>
+
+    @Query("SELECT * FROM move WHERE dexId = :id")
+    suspend fun moves(id: Long): List<MoveEntity>
+
+    @Query("SELECT * FROM move WHERE id = :moveId AND dexId IS NOT NULL")
+    suspend fun move(moveId: Long): MoveEntity?
+
+    @Query("DELETE FROM move WHERE id = :moveId")
+    suspend fun deleteMove(moveId: Long)
+
+    @Query("UPDATE dex SET location = :location WHERE id = :id")
+    suspend fun setLocation(id: Long, location: String?)
+
+    /** A new plant and the first line of its log, together. Returns its id. */
+    @Transaction
+    suspend fun insertRegistered(entry: DexEntity, registered: MoveEntity): Long =
+        insert(entry).also { insertMove(registered.copy(dexId = it)) }
+
+    /** One move: its log line and the plant's location, together. */
+    @Transaction
+    suspend fun moveTo(move: MoveEntity) {
+        insertMove(move)
+        setLocation(move.dexId ?: return, move.location)
+    }
+
+    /** A wish comes home: [entry] saved and its log started, together. */
+    @Transaction
+    suspend fun updateRegistered(entry: DexEntity, registered: MoveEntity) {
+        update(entry)
+        insertMove(registered.copy(dexId = entry.id))
+    }
+
+    /**
+     * Takes back move [moveId]: the plant is wherever the newest line left says. The
+     * registered line never goes.
+     */
+    @Transaction
+    suspend fun unmove(moveId: Long) {
+        val gone = move(moveId)?.takeUnless { it.registered } ?: return
+        val dexId = gone.dexId ?: return
+        deleteMove(moveId)
+        setLocation(dexId, Moves.current(moves(dexId).map(MoveEntity::toModel))?.name ?: gone.location)
+    }
 }

@@ -1,5 +1,8 @@
 package dev.zakyymuh.timebox.data
 
+import dev.zakyymuh.timebox.core.location.Location
+import dev.zakyymuh.timebox.core.location.Move
+import dev.zakyymuh.timebox.core.location.Moves
 import dev.zakyymuh.timebox.core.plants.Plant
 import dev.zakyymuh.timebox.core.plants.PlantForm
 import dev.zakyymuh.timebox.core.plants.PlantsOverview
@@ -32,8 +35,11 @@ class PlantRepository(
 
     suspend fun plant(id: Long): Plant? = dao.plant(id)?.toModel()
 
-    /** Saves [form] as plant [id], or as a new plant when [id] is 0. Returns the plant's id. */
-    suspend fun save(id: Long, form: PlantForm): Long {
+    /**
+     * Saves [form] as plant [id], or as a new plant when [id] is 0, which starts at
+     * [location], registered there today. An edit never moves a plant. Returns its id.
+     */
+    suspend fun save(id: Long, form: PlantForm, location: Location = Location.INDOOR): Long {
         val today = todayDate()
         require(form.isValid(today)) { "invalid plant form: ${form.errors(today)}" }
         val existing = if (id != 0L) dao.plant(id) else null
@@ -46,9 +52,13 @@ class PlantRepository(
             anchor = anchorFor(existing, form, today),
             // Editing never drops a "still moist" check.
             snoozedUntil = existing?.snoozedUntil,
+            location = existing?.location ?: location.name,
         )
         val rowId = dao.upsertPlant(entity)
         if (existing != null) return id
+        dao.insertMove(
+            MoveEntity(plantId = rowId, location = location.name, movedOn = today, note = "", registered = true, createdAt = clock.instant()),
+        )
         // "Last watered" is a real watering the owner told us about, so it shows in the
         // week strip and the history. The schedule is unchanged: it counts from that day
         // either way.
@@ -77,6 +87,35 @@ class PlantRepository(
     }
 
     suspend fun delete(id: Long) = dao.deletePlant(id)
+
+    /** [id]'s move log, newest first. */
+    fun movesFlow(id: Long): Flow<List<Move>> = dao.movesFlow(id).map { log -> Moves.newestFirst(log.map(MoveEntity::toModel)) }
+
+    /**
+     * Moves plants [ids] to [to] on [on], each with [note]. Plants already there stay put,
+     * and a move is never dated before the plant was registered. Returns how many moved.
+     */
+    suspend fun move(ids: Collection<Long>, to: Location, on: LocalDate, note: String): Int {
+        val where = ids.distinct().associateWith { id -> dao.plant(id)?.toModel()?.location }
+        val moving = Moves.moving(where, to)
+        moving.forEach { id ->
+            val registeredOn = dao.moves(id).firstOrNull { it.registered }?.movedOn
+            dao.moveTo(
+                MoveEntity(
+                    plantId = id,
+                    location = to.name,
+                    movedOn = Moves.date(on, registeredOn),
+                    note = Moves.note(note),
+                    registered = false,
+                    createdAt = clock.instant(),
+                ),
+            )
+        }
+        return moving.size
+    }
+
+    /** Takes back one move; the plant goes back to where it was before. A registration stays. */
+    suspend fun deleteMove(moveId: Long) = dao.unmove(moveId)
 
     private val watering = Mutex()
 

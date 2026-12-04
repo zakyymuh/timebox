@@ -8,6 +8,9 @@ import dev.zakyymuh.timebox.core.collection.DexOrigin
 import dev.zakyymuh.timebox.core.collection.DexPhotos
 import dev.zakyymuh.timebox.core.collection.DexShot
 import dev.zakyymuh.timebox.core.collection.Lineage
+import dev.zakyymuh.timebox.core.location.Location
+import dev.zakyymuh.timebox.core.location.Move
+import dev.zakyymuh.timebox.core.location.Moves
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -38,24 +41,35 @@ class DexRepository(
     /** A plant's photo diary, newest first. */
     fun photosFlow(id: Long): Flow<List<DexShot>> = dao.photosFlow(id).map { it.map(DexPhotoEntity::toModel) }
 
-    /** Adds to the collection ([owned]) or the wishlist; a [photo] starts its diary. Returns the new id. */
-    suspend fun add(form: DexForm, owned: Boolean, photo: String?, acquired: LocalDate? = null): Long {
+    /**
+     * Adds to the collection ([owned]) or the wishlist; a [photo] starts its diary. A
+     * collected plant starts at [location], registered there on the day it was got. A wish
+     * has no place. Returns the new id.
+     */
+    suspend fun add(
+        form: DexForm,
+        owned: Boolean,
+        photo: String?,
+        acquired: LocalDate? = null,
+        location: Location = Location.INDOOR,
+    ): Long {
         require(form.isValid) { "invalid dex form" }
+        val got = if (owned) acquired ?: todayDate() else null
         val id = numbering.withLock {
-            dao.insert(
-                DexEntity(
-                    number = Dex.nextNumber(dao.numbers()),
-                    name = form.name.trim(),
-                    species = form.species.trim(),
-                    owned = owned,
-                    photo = photo,
-                    acquired = if (owned) acquired ?: todayDate() else null,
-                    note = form.note.trim(),
-                    createdAt = clock.instant(),
-                    priceLow = form.priceLow,
-                    priceHigh = form.priceHigh,
-                ),
+            val entry = DexEntity(
+                number = Dex.nextNumber(dao.numbers()),
+                name = form.name.trim(),
+                species = form.species.trim(),
+                owned = owned,
+                photo = photo,
+                acquired = got,
+                note = form.note.trim(),
+                createdAt = clock.instant(),
+                priceLow = form.priceLow,
+                priceHigh = form.priceHigh,
+                location = if (owned) location.name else null,
             )
+            if (got != null) dao.insertRegistered(entry, registered(location, got)) else dao.insert(entry)
         }
         if (photo != null) insertPhoto(id, photo, "")
         return id
@@ -121,6 +135,44 @@ class DexRepository(
         )
     }
 
+    /** [id]'s move log, newest first. */
+    fun movesFlow(id: Long): Flow<List<Move>> = dao.movesFlow(id).map { log -> Moves.newestFirst(log.map(MoveEntity::toModel)) }
+
+    /**
+     * Moves the collection plants [ids] to [to] on [on], each with [note]. Plants already
+     * there, wishes and sold plants stay put. A move is never dated before the plant was
+     * registered. Returns how many moved.
+     */
+    suspend fun move(ids: Collection<Long>, to: Location, on: LocalDate, note: String): Int {
+        val where = ids.distinct().associateWith { id -> dao.entry(id)?.toModel()?.takeIf { it.inCollection }?.location }
+        val moving = Moves.moving(where, to)
+        moving.forEach { id ->
+            val registeredOn = dao.moves(id).firstOrNull { it.registered }?.movedOn
+            dao.moveTo(
+                MoveEntity(
+                    dexId = id,
+                    location = to.name,
+                    movedOn = Moves.date(on, registeredOn),
+                    note = Moves.note(note),
+                    registered = false,
+                    createdAt = clock.instant(),
+                ),
+            )
+        }
+        return moving.size
+    }
+
+    /** Takes back one move; the plant goes back to where it was before. A registration stays. */
+    suspend fun deleteMove(moveId: Long) = dao.unmove(moveId)
+
+    private fun registered(location: Location, on: LocalDate) = MoveEntity(
+        location = location.name,
+        movedOn = on,
+        note = "",
+        registered = true,
+        createdAt = clock.instant(),
+    )
+
     /** Where [id] came from; null for a plant that was simply got. */
     fun originFlow(id: Long): Flow<DexOrigin?> = dao.originFlow(id).map { it?.toModel() }
 
@@ -138,7 +190,9 @@ class DexRepository(
     suspend fun repot(parentId: Long, count: Int, removeParent: Boolean = false): List<Long> {
         val parent = dao.entry(parentId)?.takeIf { it.owned } ?: return emptyList()
         val origin = DexOriginEntity(dexId = 0, motherId = parent.id, fatherId = null, motherName = parent.name, fatherName = null, crossId = null)
-        val ids = addChildren(parent.name, parent.species, count, origin)
+        // The new pots stand where the old one did.
+        val at = Location.of(parent.location) ?: Location.INDOOR
+        val ids = addChildren(parent.name, parent.species, count, origin, at)
         if (removeParent) delete(parent.id)
         return ids
     }
@@ -153,10 +207,10 @@ class DexRepository(
             fatherName = cross.fatherName,
             crossId = cross.id,
         )
-        return addChildren(cross.name, "", count, origin)
+        return addChildren(cross.name, "", count, origin, Location.INDOOR)
     }
 
-    private suspend fun addChildren(base: String, species: String, count: Int, origin: DexOriginEntity): List<Long> =
+    private suspend fun addChildren(base: String, species: String, count: Int, origin: DexOriginEntity, at: Location): List<Long> =
         numbering.withLock {
             val names = Lineage.names(base, count, dao.names())
             val first = Dex.nextNumber(dao.numbers())
@@ -170,17 +224,22 @@ class DexRepository(
                     acquired = todayDate(),
                     note = "",
                     createdAt = clock.instant(),
+                    location = at.name,
                 )
             }
-            dao.insertChildren(children, origin)
+            dao.insertChildren(children, origin, registered(at, todayDate()))
         }
 
-    /** A wished plant comes home: into the collection, same number, dated today. */
+    /** A wished plant comes home: into the collection, same number, dated today, registered Indoor. */
     suspend fun gotIt(id: Long) {
         val existing = dao.entry(id) ?: return
         if (existing.owned) return
-        val got = Dex.gotIt(existing.toModel(), todayDate())
-        dao.update(existing.copy(owned = true, acquired = got.acquired))
+        val today = todayDate()
+        val got = Dex.gotIt(existing.toModel(), today)
+        dao.updateRegistered(
+            existing.copy(owned = true, acquired = got.acquired, location = Location.INDOOR.name),
+            registered(Location.INDOOR, today),
+        )
     }
 
     suspend fun delete(id: Long) {

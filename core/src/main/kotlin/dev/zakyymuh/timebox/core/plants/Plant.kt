@@ -1,5 +1,6 @@
 package dev.zakyymuh.timebox.core.plants
 
+import dev.zakyymuh.timebox.core.location.Location
 import java.time.LocalDate
 
 /** The six colours a plant can wear. Stored by name, so reordering this is safe; renaming is not. */
@@ -29,6 +30,8 @@ data class Plant(
      * counts from the last real one; this only stops the plant being due before it.
      */
     val snoozedUntil: LocalDate? = null,
+    /** Where it lives. Has no say in when it needs water. */
+    val location: Location = Location.INDOOR,
 )
 
 /** One tap of "I watered it". Only the date matters to the schedule. */

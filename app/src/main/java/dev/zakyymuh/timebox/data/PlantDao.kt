@@ -3,7 +3,9 @@ package dev.zakyymuh.timebox.data
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
+import dev.zakyymuh.timebox.core.location.Moves
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -52,4 +54,42 @@ interface PlantDao {
 
     @Query("DELETE FROM watering WHERE id = :id")
     suspend fun deleteWatering(id: Long)
+
+    @Insert
+    suspend fun insertMove(move: MoveEntity): Long
+
+    /** [id]'s move log, in no particular order: :core sorts it. */
+    @Query("SELECT * FROM move WHERE plantId = :id")
+    fun movesFlow(id: Long): Flow<List<MoveEntity>>
+
+    @Query("SELECT * FROM move WHERE plantId = :id")
+    suspend fun moves(id: Long): List<MoveEntity>
+
+    @Query("SELECT * FROM move WHERE id = :moveId AND plantId IS NOT NULL")
+    suspend fun move(moveId: Long): MoveEntity?
+
+    @Query("DELETE FROM move WHERE id = :moveId")
+    suspend fun deleteMove(moveId: Long)
+
+    @Query("UPDATE plant SET location = :location WHERE id = :id")
+    suspend fun setLocation(id: Long, location: String)
+
+    /** One move: its log line and the plant's location, together. */
+    @Transaction
+    suspend fun moveTo(move: MoveEntity) {
+        insertMove(move)
+        setLocation(move.plantId ?: return, move.location)
+    }
+
+    /**
+     * Takes back move [moveId]: the plant is wherever the newest line left says. The
+     * registered line never goes.
+     */
+    @Transaction
+    suspend fun unmove(moveId: Long) {
+        val gone = move(moveId)?.takeUnless { it.registered } ?: return
+        val plantId = gone.plantId ?: return
+        deleteMove(moveId)
+        setLocation(plantId, Moves.current(moves(plantId).map(MoveEntity::toModel))?.name ?: gone.location)
+    }
 }
