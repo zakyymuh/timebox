@@ -447,4 +447,45 @@ class MigrationTest {
         current.lightDao().insert(LightReadingEntity(lux = 3_100f, band = "Medium", takenAt = Instant.EPOCH))
         assertEquals(listOf(3_100f), current.lightDao().all().map { it.lux })
     }
+
+    @Test
+    fun `the upgrade to 18 starts every plant indoors with its registration, and wishes nowhere`() = runTest {
+        createVersion1()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(17) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = error("the v1 file must already exist")
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        ALL_MIGRATIONS.filter { it.endVersion <= 17 }.forEach { it.migrate(db) }
+                    }
+                })
+                .build(),
+        )
+        val added = Instant.parse("2026-03-03T03:00:00Z").toEpochMilli()
+        helper.writableDatabase.apply {
+            val columns = "(id, number, name, species, owned, photo, acquired, note, createdAt, priceLow, priceHigh, coverPinned, forSale, askingPrice, soldOn, forSaleSince)"
+            execSQL("INSERT INTO dex $columns VALUES (1, 1, 'Kikko', '', 1, NULL, '$day', '', 0, NULL, NULL, 0, 0, NULL, NULL, NULL)")
+            execSQL("INSERT INTO dex $columns VALUES (2, 2, 'Undated', '', 1, NULL, NULL, '', $added, NULL, NULL, 0, 0, NULL, NULL, NULL)")
+            execSQL("INSERT INTO dex $columns VALUES (3, 3, 'Godzilla', '', 0, NULL, NULL, '', 0, NULL, NULL, 0, 0, NULL, NULL, NULL)")
+            execSQL("INSERT INTO dex $columns VALUES (4, 4, 'Sold one', '', 1, NULL, '$day', '', 0, NULL, NULL, 0, 0, NULL, '$day', NULL)")
+            execSQL("INSERT INTO plant (id, name, colour, everyDays, onceDate, anchor, snoozedUntil) VALUES (1, 'Rak 1', 'MOSS', 4, NULL, '$day', NULL)")
+        }
+        helper.close()
+
+        val current = openCurrent()
+        val dex = current.dexDao()
+        assertEquals(listOf("INDOOR", "INDOOR", null, "INDOOR"), dex.entries().map { it.location })
+        assertEquals(day, dex.moves(1).single().movedOn)
+        assertTrue(dex.moves(1).single().registered)
+        assertEquals(LocalDate.of(2026, 3, 3), dex.moves(2).single().movedOn)
+        assertEquals(emptyList<MoveEntity>(), dex.moves(3))
+        assertEquals(1, dex.moves(4).size)
+        assertEquals("INDOOR", current.plantDao().plant(1)!!.location)
+        assertTrue(current.plantDao().moves(1).single().registered)
+
+        // And the new table works, for both kinds of plant.
+        dex.moveTo(MoveEntity(dexId = 1, location = "FARM", movedOn = day, note = "", registered = false, createdAt = Instant.EPOCH))
+        assertEquals("FARM", dex.entry(1)!!.location)
+    }
 }

@@ -1,6 +1,10 @@
 package dev.zakyymuh.timebox.ui.collection
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -58,6 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,6 +72,16 @@ import dev.zakyymuh.timebox.core.collection.DexEntry
 import dev.zakyymuh.timebox.core.collection.DexForm
 import dev.zakyymuh.timebox.core.collection.DexShot
 import dev.zakyymuh.timebox.core.collection.DexSort
+import dev.zakyymuh.timebox.core.location.Location
+import dev.zakyymuh.timebox.core.location.Moves
+import dev.zakyymuh.timebox.ui.location.LocationFilter
+import dev.zakyymuh.timebox.ui.location.LocationIcon
+import dev.zakyymuh.timebox.ui.location.LocationPicker
+import dev.zakyymuh.timebox.ui.location.LocationRow
+import dev.zakyymuh.timebox.ui.location.MoveDialog
+import dev.zakyymuh.timebox.ui.location.MovesSection
+import dev.zakyymuh.timebox.ui.location.SelectionBar
+import dev.zakyymuh.timebox.ui.location.named
 import dev.zakyymuh.timebox.core.motor.Money
 import dev.zakyymuh.timebox.core.plants.Encyclopedia
 import dev.zakyymuh.timebox.ui.common.AddButton
@@ -111,19 +126,56 @@ fun CollectionScreen(
     val wishlist = pager.currentPage == 1
     val scope = rememberCoroutineScope()
     var sort by rememberSaveable { mutableStateOf(DexSort.Date) }
+    // The lists open on All; wishes have no place, so the filter is the collection's only.
+    var place by rememberSaveable { mutableStateOf<Location?>(null) }
+    // Long-press starts picking plants, like a gallery; picked ids, in the order picked.
+    var picked by rememberSaveable { mutableStateOf(emptyList<Long>()) }
+    var moving by rememberSaveable { mutableStateOf(false) }
+    val selecting = picked.isNotEmpty()
+    val context = LocalContext.current
+    BackHandler(enabled = selecting) { picked = emptyList() }
+
+    if (moving && selecting) {
+        val at = all?.grid?.filter { it.id in picked }?.mapNotNull { it.location }.orEmpty()
+        MoveDialog(
+            title = if (picked.size == 1) "Move 1 plant" else "Move ${picked.size} plants",
+            choices = Location.entries,
+            initial = if (at.isNotEmpty() && at.all { it == Location.INDOOR }) Location.FARM else Location.INDOOR,
+            today = viewModel.todayDate(),
+            onMove = { to, on, note ->
+                moving = false
+                viewModel.move(picked, to, on, note) { moved ->
+                    picked = emptyList()
+                    val text = when (moved) {
+                        0 -> "They're already at ${to.named}"
+                        1 -> "Moved 1 plant to ${to.named}"
+                        else -> "Moved $moved plants to ${to.named}"
+                    }
+                    Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDismiss = { moving = false },
+        )
+    }
 
     Scaffold(
         containerColor = Fresh.Page,
         floatingActionButtonPosition = FabPosition.Center,
-        floatingActionButton = { AddButton(if (wishlist) "Add a wish" else "Add a plant") { onAdd(!wishlist) } },
+        floatingActionButton = {
+            if (!selecting) AddButton(if (wishlist) "Add a wish" else "Add a plant") { onAdd(!wishlist) }
+        },
     ) { insets ->
         Column(Modifier.padding(insets).fillMaxSize()) {
             Column(Modifier.padding(horizontal = 20.dp)) {
-                TopBar(title = "My plants", onBack = onBack) {
-                    if (all != null) {
-                        // Price is only kept for wishes, so the collection sorts by date or name.
-                        val sorts = if (wishlist) DexSort.entries else listOf(DexSort.Date, DexSort.Name)
-                        SortMenu(sort = if (sort in sorts) sort else DexSort.Date, sorts = sorts) { sort = it }
+                if (selecting) {
+                    SelectionBar(picked.size, onClose = { picked = emptyList() }, onMove = { moving = true })
+                } else {
+                    TopBar(title = "My plants", onBack = onBack) {
+                        if (all != null) {
+                            // Price is only kept for wishes, so the collection sorts by date or name.
+                            val sorts = if (wishlist) DexSort.entries else listOf(DexSort.Date, DexSort.Name)
+                            SortMenu(sort = if (sort in sorts) sort else DexSort.Date, sorts = sorts) { sort = it }
+                        }
                     }
                 }
             }
@@ -138,20 +190,51 @@ fun CollectionScreen(
                 Choice("Collection · ${owned.size}", selected = !wishlist) { scope.launch { pager.animateScrollToPage(0) } }
                 Choice("Wishlist · ${wished.size}", selected = wishlist) { scope.launch { pager.animateScrollToPage(1) } }
             }
+            if (!wishlist) {
+                Spacer(Modifier.height(10.dp))
+                LocationFilter(place, onPick = { place = it }, modifier = Modifier.padding(horizontal = 20.dp))
+            }
             Spacer(Modifier.height(16.dp))
 
-            HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.Top) { page ->
+            // While picking, the pages stay put: only collection plants move.
+            HorizontalPager(
+                state = pager,
+                userScrollEnabled = !selecting,
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.Top,
+            ) { page ->
                 val isWish = page == 1
                 val pageSort = if (!isWish && sort == DexSort.Price) DexSort.Date else sort
-                DexGrid(pageSort.apply(if (isWish) wished else owned), isWish, onOpen)
+                if (isWish) {
+                    DexGrid(pageSort.apply(wished), wishlist = true, onOpen = onOpen)
+                } else {
+                    DexGrid(
+                        pageSort.apply(Moves.filter(owned, place) { it.location }),
+                        wishlist = false,
+                        picked = picked,
+                        onOpen = { id -> if (selecting) picked = picked.toggled(id) else onOpen(id) },
+                        onPick = { id -> picked = picked.toggled(id) },
+                    )
+                }
             }
         }
     }
 }
 
-/** One page of the collection screen: the grid, or a hint when it is empty. */
+private fun List<Long>.toggled(id: Long): List<Long> = if (id in this) this - id else this + id
+
+/**
+ * One page of the collection screen: the grid, or a hint when it is empty. With [onPick],
+ * a long-press picks a plant; [picked] are ringed.
+ */
 @Composable
-private fun DexGrid(shown: List<DexEntry>, wishlist: Boolean, onOpen: (Long) -> Unit) {
+private fun DexGrid(
+    shown: List<DexEntry>,
+    wishlist: Boolean,
+    onOpen: (Long) -> Unit,
+    picked: List<Long> = emptyList(),
+    onPick: ((Long) -> Unit)? = null,
+) {
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         if (shown.isEmpty()) {
             Text(
@@ -172,7 +255,13 @@ private fun DexGrid(shown: List<DexEntry>, wishlist: Boolean, onOpen: (Long) -> 
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(bottom = AddButtonClearance),
             ) {
-                items(shown, key = { it.id }) { DexCard(it) { onOpen(it.id) } }
+                items(shown, key = { it.id }) { entry ->
+                    DexCard(
+                        entry,
+                        picked = entry.id in picked,
+                        onLongClick = onPick?.let { pick -> { pick(entry.id) } },
+                    ) { onOpen(entry.id) }
+                }
             }
         }
     }
@@ -208,26 +297,42 @@ private fun SortMenu(sort: DexSort, sorts: List<DexSort>, onPick: (DexSort) -> U
  * A numbered card: photo, number, name, kind, and a wish's price. [overlay] is laid over
  * the photo, in its box: the Sales shelf puts the price pill and share button there.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun DexCard(
     entry: DexEntry,
     modifier: Modifier = Modifier,
     overlay: @Composable BoxScope.() -> Unit = {},
+    picked: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     Column(
         modifier
             .clip(RoundedCornerShape(24.dp))
             .background(Fresh.Card)
-            .clickable(onClick = onClick)
+            .then(if (picked) Modifier.border(3.dp, Fresh.Green, RoundedCornerShape(24.dp)) else Modifier)
+            .combinedClickable(onLongClickLabel = onLongClick?.let { "Select" }, onClick = onClick, onLongClick = onLongClick)
             .padding(8.dp),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp))) {
             DexPhoto(entry.photo, Modifier.matchParentSize(), wished = !entry.owned)
             overlay()
+            if (picked) {
+                Text(
+                    "✓",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(28.dp).clip(CircleShape).background(Fresh.Green),
+                )
+            }
         }
         Column(Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
-            Text(Dex.label(entry.number), style = Small, color = Fresh.InkSoft)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(Dex.label(entry.number), style = Small, color = Fresh.InkSoft, modifier = Modifier.weight(1f))
+                LocationIcon(entry.location)
+            }
             Text(
                 entry.name,
                 style = MaterialTheme.typography.titleMedium,
@@ -261,7 +366,9 @@ fun DexDetailScreen(
     val shots by viewModel.shots.collectAsStateWithLifecycle()
     val origin by viewModel.origin.collectAsStateWithLifecycle()
     val children by viewModel.children.collectAsStateWithLifecycle()
+    val moves by viewModel.moves.collectAsStateWithLifecycle()
     var repotting by rememberSaveable { mutableStateOf(false) }
+    var moving by rememberSaveable { mutableStateOf(false) }
     // The $ dialog, the asking-price dialog on the shelf, and the Sold pop-up.
     var listing by rememberSaveable { mutableStateOf(false) }
     var pricing by rememberSaveable { mutableStateOf(false) }
@@ -417,6 +524,22 @@ fun DexDetailScreen(
         )
     }
 
+    val movable = state.entry?.takeIf { it.inCollection }
+    val here = movable?.location
+    if (moving && movable != null && here != null) {
+        MoveDialog(
+            title = "Move ${movable.name}",
+            choices = listOf(here.other),
+            initial = here.other,
+            today = viewModel.todayDate(),
+            onMove = { to, on, note ->
+                moving = false
+                viewModel.move(to, on, note)
+            },
+            onDismiss = { moving = false },
+        )
+    }
+
     // Deleted from the edit screen: nothing left to show here.
     LaunchedEffect(state) { if (state.loaded && state.entry == null) onBack() }
 
@@ -465,6 +588,14 @@ fun DexDetailScreen(
                 color = if (e.inCollection) Fresh.Pastel else Fresh.Card,
                 textColor = if (e.inCollection) Fresh.GreenDeep else Fresh.InkSoft,
             )
+            // Where it lives; a sold plant keeps its last place but can't move.
+            e.location?.let { at ->
+                LocationRow(
+                    at,
+                    onMove = if (e.inCollection) ({ moving = true }) else null,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+            }
             if (onShelf) {
                 // Tap to change the asking price.
                 SoftCard(
@@ -509,6 +640,13 @@ fun DexDetailScreen(
             }
 
             PlantList("Children", children, onOpenPlant, Modifier.padding(top = 20.dp))
+
+            MovesSection(
+                e.name,
+                moves,
+                onDelete = if (e.readOnly) null else { move -> viewModel.deleteMove(move.id) },
+                modifier = Modifier.padding(top = 4.dp),
+            )
 
             if (onShelf) {
                 Spacer(Modifier.height(24.dp))
@@ -595,6 +733,7 @@ fun DexEditScreen(viewModel: DexEditViewModel, onDone: () -> Unit, onDeleted: ()
     val photo by viewModel.photo.collectAsStateWithLifecycle()
     val acquired by viewModel.acquired.collectAsStateWithLifecycle()
     val loaded by viewModel.loaded.collectAsStateWithLifecycle()
+    val location by viewModel.location.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val pick = rememberPhotoPicker { uri ->
@@ -655,6 +794,14 @@ fun DexEditScreen(viewModel: DexEditViewModel, onDone: () -> Unit, onDeleted: ()
             if (owned) {
                 Spacer(Modifier.height(10.dp))
                 DateField("Got it on", acquired, viewModel::setAcquired)
+                Spacer(Modifier.height(14.dp))
+                Text("Lives at", style = Label, color = Fresh.InkSoft, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+                if (viewModel.isNew) {
+                    LocationPicker(location ?: Location.INDOOR, viewModel::setLocation)
+                } else {
+                    // Moving is on the plant's page, so every move is logged with its day.
+                    location?.let { LocationRow(it, onMove = null) }
+                }
             } else {
                 Spacer(Modifier.height(10.dp))
                 PriceFields(form) { viewModel.update(it) }

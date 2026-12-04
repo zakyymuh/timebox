@@ -8,6 +8,8 @@ import dev.zakyymuh.timebox.core.collection.DexForm
 import dev.zakyymuh.timebox.core.collection.DexOrigin
 import dev.zakyymuh.timebox.core.collection.DexShot
 import dev.zakyymuh.timebox.core.collection.Dex
+import dev.zakyymuh.timebox.core.location.Location
+import dev.zakyymuh.timebox.core.location.Move
 import dev.zakyymuh.timebox.data.DexRepository
 import dev.zakyymuh.timebox.data.PhotoStore
 import dev.zakyymuh.timebox.data.SaleRepository
@@ -24,10 +26,25 @@ import java.time.LocalDate
 data class CollectionLists(val grid: List<DexEntry>, val wishlist: List<DexEntry>)
 
 /** The two tabs. Null until loaded, so the empty message never flashes. */
-class CollectionViewModel(repo: DexRepository) : ViewModel() {
+class CollectionViewModel(private val repo: DexRepository) : ViewModel() {
     val lists: StateFlow<CollectionLists?> = repo.entriesFlow()
         .map { all -> CollectionLists(grid = Dex.grid(all), wishlist = all.filterNot { it.owned }) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun todayDate(): LocalDate = repo.todayDate()
+
+    private var busy = false
+
+    /** Moves the picked plants; [onDone] gets how many actually moved. */
+    fun move(ids: Collection<Long>, to: Location, on: LocalDate, note: String, onDone: (Int) -> Unit) {
+        if (busy) return
+        busy = true
+        viewModelScope.launch {
+            val moved = repo.move(ids, to, on, note)
+            busy = false
+            onDone(moved)
+        }
+    }
 }
 
 /** [entry] is null before loading ([loaded] false) and after a delete ([loaded] true). */
@@ -55,6 +72,20 @@ class DexDetailViewModel(
     /** Plants repotted out of this one or grown from its crosses. */
     val children: StateFlow<List<DexEntry>> = repo.childrenFlow(id)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Its move log, newest first. */
+    val moves: StateFlow<List<Move>> = repo.movesFlow(id)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun todayDate(): LocalDate = repo.todayDate()
+
+    fun move(to: Location, on: LocalDate, note: String) {
+        viewModelScope.launch { repo.move(listOf(id), to, on, note) }
+    }
+
+    fun deleteMove(moveId: Long) {
+        viewModelScope.launch { repo.deleteMove(moveId) }
+    }
 
     private var busy = false
 
@@ -141,6 +172,10 @@ class DexEditViewModel(
     private val _loaded = MutableStateFlow(isNew)
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
+    /** A new plant's place, Indoor unless changed. An existing one shows where it is: moving is on its page. */
+    private val _location = MutableStateFlow<Location?>(Location.INDOOR)
+    val location: StateFlow<Location?> = _location.asStateFlow()
+
     /** True once a new entry is saved, so its photo is not cleaned up as an orphan. */
     private var saved = false
     private var busy = false
@@ -153,6 +188,7 @@ class DexEditViewModel(
                     _owned.value = e.owned
                     _photo.value = e.photo
                     e.acquired?.let { _acquired.value = it }
+                    _location.value = e.location
                 }
                 _loaded.value = true
             }
@@ -165,6 +201,10 @@ class DexEditViewModel(
 
     fun setAcquired(date: LocalDate) {
         _acquired.value = date
+    }
+
+    fun setLocation(location: Location) {
+        if (isNew) _location.value = location
     }
 
     /** A new entry holds its photo until Save; an existing one adds it to the diary straight away. */
@@ -188,7 +228,7 @@ class DexEditViewModel(
         busy = true
         viewModelScope.launch {
             if (isNew) {
-                repo.add(_form.value, _owned.value, _photo.value, _acquired.value)
+                repo.add(_form.value, _owned.value, _photo.value, _acquired.value, _location.value ?: Location.INDOOR)
                 saved = true
             } else {
                 repo.update(id, _form.value, _acquired.value)

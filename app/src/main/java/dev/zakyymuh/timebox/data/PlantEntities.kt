@@ -1,9 +1,11 @@
 package dev.zakyymuh.timebox.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import dev.zakyymuh.timebox.core.location.Location
 import dev.zakyymuh.timebox.core.plants.Plant
 import dev.zakyymuh.timebox.core.plants.PlantColour
 import dev.zakyymuh.timebox.core.plants.Recurrence
@@ -25,6 +27,8 @@ data class PlantEntity(
     val anchor: LocalDate,
     /** "Soil still moist" — not due before this day. Cleared by watering. */
     val snoozedUntil: LocalDate? = null,
+    /** Where it lives (v18), a copy of its newest move. */
+    @ColumnInfo(defaultValue = "INDOOR") val location: String = Location.INDOOR.name,
 ) {
     fun toModel() = Plant(
         id = id,
@@ -33,6 +37,7 @@ data class PlantEntity(
         recurrence = everyDays?.let { Recurrence.EveryDays(it) } ?: Recurrence.Once(onceDate ?: anchor),
         anchor = anchor,
         snoozedUntil = snoozedUntil,
+        location = Location.of(location) ?: Location.INDOOR,
     )
 }
 

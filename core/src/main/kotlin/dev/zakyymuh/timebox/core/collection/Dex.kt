@@ -1,5 +1,6 @@
 package dev.zakyymuh.timebox.core.collection
 
+import dev.zakyymuh.timebox.core.location.Location
 import dev.zakyymuh.timebox.core.motor.Money
 import java.time.LocalDate
 
@@ -27,6 +28,8 @@ data class DexEntry(
     val soldOn: LocalDate? = null,
     /** The day it last went up for sale; null when not for sale. */
     val forSaleSince: LocalDate? = null,
+    /** Where it lives; null for a wish, which isn't anywhere yet. A sold plant keeps its last place. */
+    val location: Location? = null,
 ) {
     /** Owned and still here: what the collection's count and breeding show. */
     val inCollection: Boolean get() = owned && soldOn == null

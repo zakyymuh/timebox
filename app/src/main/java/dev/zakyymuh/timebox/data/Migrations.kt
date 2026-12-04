@@ -210,5 +210,37 @@ val MIGRATION_16_17 = object : Migration(16, 17) {
     }
 }
 
+/**
+ * Version 17 → 18: every plant has a place, 🏠 Indoor or 🪴 Farm, and a move log. Every row
+ * kept. What's already there starts Indoor: a collection plant (sold ones too) registered on
+ * the day it was got, or else the day it was added; a watering plant today, as there is no
+ * earlier day to go on. Wishes have no place.
+ */
+val MIGRATION_17_18 = object : Migration(17, 18) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `move` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `dexId` INTEGER, `plantId` INTEGER, " +
+                "`location` TEXT NOT NULL, `movedOn` TEXT NOT NULL, `note` TEXT NOT NULL, `registered` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                "FOREIGN KEY(`dexId`) REFERENCES `dex`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                "FOREIGN KEY(`plantId`) REFERENCES `plant`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_move_dexId` ON `move` (`dexId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_move_plantId` ON `move` (`plantId`)")
+        db.execSQL("ALTER TABLE `dex` ADD COLUMN `location` TEXT")
+        db.execSQL("UPDATE `dex` SET `location` = 'INDOOR' WHERE `owned` = 1")
+        db.execSQL("ALTER TABLE `plant` ADD COLUMN `location` TEXT NOT NULL DEFAULT 'INDOOR'")
+        val now = "CAST(strftime('%s', 'now') AS INTEGER) * 1000"
+        db.execSQL(
+            "INSERT INTO `move` (`dexId`, `plantId`, `location`, `movedOn`, `note`, `registered`, `createdAt`) " +
+                "SELECT `id`, NULL, 'INDOOR', COALESCE(`acquired`, date(`createdAt` / 1000, 'unixepoch', 'localtime')), '', 1, $now " +
+                "FROM `dex` WHERE `owned` = 1",
+        )
+        db.execSQL(
+            "INSERT INTO `move` (`dexId`, `plantId`, `location`, `movedOn`, `note`, `registered`, `createdAt`) " +
+                "SELECT NULL, `id`, 'INDOOR', date('now', 'localtime'), '', 1, $now FROM `plant`",
+        )
+    }
+}
+
 /** Every migration, in order, for the app and its tests. */
-val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
+val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)

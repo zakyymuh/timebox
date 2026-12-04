@@ -87,6 +87,7 @@ internal fun DueCard(
     onEdit: (Long) -> Unit,
     onUseInterval: (Long, Int) -> Unit,
     onSettled: () -> Unit,
+    onPick: ((Long) -> Unit)? = null,
 ) {
     val soak = remember { Animatable(if (watered) 1f else 0f) }
     val settled by rememberUpdatedState(onSettled)
@@ -122,7 +123,7 @@ internal fun DueCard(
                     .drawBehind { soakDown(soak.value) },
             )
             Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                PlantName(row, onEdit, color = ink)
+                PlantName(row, onEdit, color = ink, onPick = onPick)
                 Text(
                     if (watered) {
                         next?.let { "Watered just now · next on ${it.format(shortDate)}" } ?: "Watered just now"

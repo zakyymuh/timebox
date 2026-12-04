@@ -2,6 +2,8 @@ package dev.zakyymuh.timebox.ui.plants
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.zakyymuh.timebox.core.location.Location
+import dev.zakyymuh.timebox.core.location.Move
 import dev.zakyymuh.timebox.core.plants.PlantColour
 import dev.zakyymuh.timebox.core.plants.PlantForm
 import dev.zakyymuh.timebox.core.plants.Recurrence
@@ -11,7 +13,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 /** Adds a plant when [id] is 0, otherwise edits plant [id]. */
 class EditPlantViewModel(private val repo: PlantRepository, val id: Long) : ViewModel() {
@@ -42,6 +46,34 @@ class EditPlantViewModel(private val repo: PlantRepository, val id: Long) : View
     /** Whether the stored plant has been read yet; an edit form is blank until then. */
     val loaded = MutableStateFlow(isNew)
 
+    /** A new plant's place, Indoor unless changed; an existing one's, which only a move changes. */
+    val location = MutableStateFlow(Location.INDOOR)
+
+    /** The move log, newest first; empty for a new plant. */
+    val moves: StateFlow<List<Move>> = (if (isNew) flowOf(emptyList()) else repo.movesFlow(id))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun todayDate(): LocalDate = today.value
+
+    fun setLocation(place: Location) {
+        if (isNew) location.value = place
+    }
+
+    fun move(to: Location, on: LocalDate, note: String) {
+        if (isNew) return
+        viewModelScope.launch {
+            repo.move(listOf(id), to, on, note)
+            location.value = repo.plant(id)?.location ?: location.value
+        }
+    }
+
+    fun deleteMove(moveId: Long) {
+        viewModelScope.launch {
+            repo.deleteMove(moveId)
+            location.value = repo.plant(id)?.location ?: location.value
+        }
+    }
+
     init {
         if (!isNew) {
             viewModelScope.launch {
@@ -55,6 +87,7 @@ class EditPlantViewModel(private val repo: PlantRepository, val id: Long) : View
                         onceDate = (r as? Recurrence.Once)?.on ?: today.value,
                         lastWatered = plant.anchor,
                     )
+                    location.value = plant.location
                 }
                 loaded.value = true
             }
@@ -85,7 +118,7 @@ class EditPlantViewModel(private val repo: PlantRepository, val id: Long) : View
         if (saving || !_form.value.isValid(today.value)) return
         saving = true
         viewModelScope.launch {
-            repo.save(id, _form.value)
+            repo.save(id, _form.value, location.value)
             onDone()
         }
     }
