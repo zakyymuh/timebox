@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,6 +65,11 @@ import dev.zakyymuh.timebox.ui.theme.Small
  */
 @Composable
 fun PhotoStep(
+    title: String,
+    /** False while off screen (the Register page beside Home): nothing is asked for then. */
+    active: Boolean,
+    /** Floats at the bottom, over the grid: the Collection | Wish switch. */
+    kindSwitch: (@Composable () -> Unit)?,
     chosen: Uri?,
     onChoose: (Uri) -> Unit,
     frame: FrameState,
@@ -77,15 +84,15 @@ fun PhotoStep(
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         allowed = gallery.allowed()
     }
-    LaunchedEffect(Unit) {
-        if (!allowed && !asked) {
+    LaunchedEffect(active) {
+        if (active && !allowed && !asked) {
             asked = true
             ask.launch(gallery.permissions)
         }
     }
     val recent by produceState(emptyList<Uri>(), allowed) { value = gallery.recent() }
     // Instagram picks the newest photo straight away.
-    LaunchedEffect(recent) { if (chosen == null) recent.firstOrNull()?.let(onChoose) }
+    LaunchedEffect(recent, active) { if (active && chosen == null) recent.firstOrNull()?.let(onChoose) }
 
     var shot by rememberSaveable { mutableStateOf<Uri?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -96,10 +103,11 @@ fun PhotoStep(
     }
 
     Scaffold(containerColor = Fresh.Page) { insets ->
-        Column(Modifier.padding(insets).fillMaxSize()) {
+      Box(Modifier.padding(insets).fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
                 TextButton(onClick = onClose) { Text("✕", style = MaterialTheme.typography.titleLarge, color = Fresh.Ink) }
-                Text("New plant", style = MaterialTheme.typography.titleLarge, color = Fresh.Ink, modifier = Modifier.weight(1f))
+                Text(title, style = MaterialTheme.typography.titleLarge, color = Fresh.Ink, modifier = Modifier.weight(1f))
                 TextButton(onClick = onSkip) { Text("Skip", color = Fresh.InkSoft) }
                 TextButton(onClick = { chosen?.let(onNext) }, enabled = chosen != null && (frame.image != null || frame.failed)) {
                     Text("Next →", color = if (chosen != null) Fresh.GreenDeep else Fresh.InkSoft, fontWeight = FontWeight.Bold)
@@ -146,8 +154,14 @@ fun PhotoStep(
                 items(recent, key = { it.toString() }) { uri ->
                     Thumb(gallery, uri, picked = uri == chosen) { onChoose(uri) }
                 }
+                // Room to scroll the last row out from under the switch.
+                if (kindSwitch != null) item(key = "room", span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.height(88.dp)) }
             }
         }
+        kindSwitch?.let {
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp)) { it() }
+        }
+      }
     }
 }
 

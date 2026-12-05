@@ -190,7 +190,8 @@ fun DashboardScreen(
                 }
 
                 crosses?.let { Box(Modifier.reveal(6, shown)) { BreedingCard(it.firstOrNull(), onOpenBreeding) } }
-                Spacer(Modifier.height(32.dp))
+                // Clear of the floating page bar.
+                Spacer(Modifier.height(dev.zakyymuh.timebox.ui.pages.PillBarClearance))
             }
         }
         if (settings) SettingsScreen(onClose = { settings = false })
