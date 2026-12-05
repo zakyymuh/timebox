@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hookbook</title>
+<!--
+  Hookbook: an offline builder for short-video scripts.
+  One self-contained file: open it by double-clicking. No network, no build step.
+  Scripts live in this browser's localStorage, which is tied to this file's path:
+  use Export/Import (My scripts tab) to back up or move them.
+  Blanks in templates are written in [square brackets].
+-->
+<style>
+  :root {
+    --bg: #f7f7f4; --card: #ffffff; --ink: #1d1f1c; --muted: #6b6f68; --line: #e2e3dd;
+    --accent: #2f7d4f; --accent-ink: #ffffff; --accent-soft: #e5f1e9;
+    --blank: #fff1b8; --blank-ink: #6b5200; --danger: #b3362c;
+    --shadow: 0 1px 2px rgba(0,0,0,.05), 0 2px 8px rgba(0,0,0,.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141614; --card: #1d201d; --ink: #e8eae5; --muted: #9a9f97; --line: #2f332f;
+      --accent: #5cbf84; --accent-ink: #0d1a12; --accent-soft: #1f3327;
+      --blank: #4a3d0a; --blank-ink: #ffe7a0; --danger: #ef7a6f;
+      --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  header.top { position: sticky; top: 0; z-index: 5; background: var(--bg);
+    border-bottom: 1px solid var(--line); }
+  .top-inner { max-width: 900px; margin: 0 auto; padding: 10px 16px; display: flex; align-items: center; gap: 16px; }
+  .brand { font-weight: 700; font-size: 18px; letter-spacing: -.01em; }
+  .brand span { color: var(--accent); }
+  nav.tabs { display: flex; gap: 4px; }
+  nav.tabs button { border: 0; background: none; color: var(--muted); padding: 6px 12px; border-radius: 999px; font: inherit; cursor: pointer; }
+  nav.tabs button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  main { max-width: 900px; margin: 0 auto; padding: 20px 16px 80px; }
+  h2 { margin: 0; font-size: 20px; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .spacer { flex: 1; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  button.btn { font: inherit; font-size: 14px; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    padding: 6px 12px; border-radius: 8px; cursor: pointer; }
+  button.btn:hover { border-color: var(--muted); }
+  button.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button.btn.ghost { border-color: transparent; background: none; color: var(--muted); padding: 4px 8px; }
+  button.btn.ghost:hover { color: var(--ink); }
+  button.btn.danger:hover { color: var(--danger); }
+  input.text, textarea { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line);
+    border-radius: 8px; padding: 7px 10px; width: 100%; }
+  input.text:focus, textarea:focus, input.fill:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+  textarea { resize: none; overflow: hidden; min-height: 38px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; box-shadow: var(--shadow); }
+  .stack > * + * { margin-top: 10px; }
+  mark.blank { background: var(--blank); color: var(--blank-ink); border-radius: 4px; padding: 0 3px; }
+  .tag { display: inline-block; font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chips button { font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--card); color: var(--muted);
+    border-radius: 999px; padding: 3px 10px; cursor: pointer; }
+  .chips button.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .example { color: var(--muted); font-size: 13px; font-style: italic; }
+  .item-text { font-size: 16px; }
+
+  /* Script list */
+  .script-row { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+  .script-row:hover { border-color: var(--muted); }
+  .script-row .title { font-weight: 600; }
+  .empty { text-align: center; padding: 40px 16px; }
+
+  /* Editor */
+  .title-input { font-size: 20px; font-weight: 700; border-color: transparent; background: none; padding-left: 0; }
+  .title-input:hover { border-color: var(--line); }
+  .beat-head { display: flex; align-items: center; gap: 8px; }
+  .beat-num { width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent);
+    font-weight: 700; font-size: 13px; display: grid; place-items: center; flex: none; }
+  .beat-label { font-weight: 600; border-color: transparent; background: none; padding: 3px 6px; width: auto; flex: 1; min-width: 80px; }
+  .beat-label:hover { border-color: var(--line); }
+  .secs { width: 64px; padding: 3px 6px; }
+  .timing { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .tip { font-size: 13px; color: var(--muted); margin: 4px 0 0 32px; }
+  .fields { margin: 10px 0 0 32px; display: grid; gap: 6px; }
+  .field { display: grid; grid-template-columns: 82px 1fr; gap: 8px; align-items: start; }
+  .field label { font-size: 12px; font-weight: 600; color: var(--muted); padding-top: 9px; text-transform: uppercase; letter-spacing: .03em; }
+  .blank-badge { font-size: 12px; background: var(--blank); color: var(--blank-ink); border-radius: 999px; padding: 1px 8px; }
+  .pick { margin-left: 32px; margin-top: 8px; }
+  .banner { background: var(--accent-soft); border-radius: 12px; padding: 10px 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  .format-card { cursor: pointer; text-align: left; font: inherit; color: inherit; width: 100%; }
+  .format-card:hover { border-color: var(--accent); }
+  .beats-line { font-size: 13px; color: var(--muted); }
+
+  /* Discussion starters: inline blanks */
+  input.fill { font: inherit; font-size: 15px; background: var(--blank); color: var(--blank-ink); border: 1px solid transparent;
+    border-radius: 4px; padding: 0 4px; margin: 0 1px; }
+  input.fill::placeholder { color: var(--blank-ink); opacity: .7; }
+
+  /* Picker modal */
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: grid; place-items: start center; padding: 6vh 16px; z-index: 20; }
+  .modal { background: var(--bg); border-radius: 14px; width: min(720px, 100%); max-height: 86vh; display: flex; flex-direction: column; overflow: hidden; }
+  .modal-head { padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .modal-body { padding: 12px 16px 16px; overflow: auto; }
+  .pick-item { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+  .pick-item:hover { border-color: var(--accent); }
+
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
+    padding: 8px 16px; border-radius: 999px; font-size: 14px; z-index: 30; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  @media (max-width: 600px) {
+    .field { grid-template-columns: 1fr; gap: 2px; } .field label { padding-top: 0; }
+    .fields, .tip, .pick { margin-left: 0; }
+  }
+</style>
+</head>
+<body>
+<header class="top"><div class="top-inner">
+  <div class="brand">Hook<span>book</span></div>
+  <nav class="tabs" id="tabs"></nav>
+</div></header>
+<main id="app"></main>
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+
+/* ------------------------------------------------------------------ */
+/* Library. Blanks are [square brackets]. Examples use plants.         */
+/* ------------------------------------------------------------------ */
+
+const HOOK_TYPES = {
+  curiosity: 'Curiosity', contrarian: 'Contrarian', mistake: 'Mistake / pain', result: 'Result first',
+  list: 'List / number', story: 'Story', question: 'Question', pov: 'POV / identity',
+};
+
+const HOOKS = [
+  ['curiosity', 'Nobody talks about this part of [topic].', 'Nobody talks about this part of owning a monstera.'],
+  ['curiosity', 'I wish someone told me this before I [did thing].', 'I wish someone told me this before I bought my first fiddle leaf fig.'],
+  ['curiosity', 'This is the reason your [thing] keeps [problem].', 'This is the reason your pothos keeps getting yellow leaves.'],
+  ['curiosity', 'Here\'s what [pros] do that beginners don\'t.', 'Here\'s what plant shops do that beginners don\'t.'],
+  ['curiosity', 'I tried [thing] for [time] and this happened.', 'I tried bottom watering for 30 days and this happened.'],
+  ['curiosity', 'Watch what happens when you [action].', 'Watch what happens when you put a pothos cutting in water.'],
+  ['curiosity', 'The secret to [result] is not what you think.', 'The secret to a bushy pothos is not what you think.'],
+  ['curiosity', 'Everyone keeps asking me about [thing], so here it is.', 'Everyone keeps asking me about my calathea setup, so here it is.'],
+
+  ['contrarian', 'Stop [common action]. Do this instead.', 'Stop misting your plants. Do this instead.'],
+  ['contrarian', '[Popular thing] is overrated, and here\'s why.', 'Self-watering pots are overrated, and here\'s why.'],
+  ['contrarian', 'Unpopular opinion: [opinion].', 'Unpopular opinion: snake plants are not beginner plants.'],
+  ['contrarian', 'You don\'t need [thing] to [result].', 'You don\'t need grow lights to keep plants alive in winter.'],
+  ['contrarian', 'Everything you know about [topic] is wrong.', 'Everything you know about watering succulents is wrong.'],
+  ['contrarian', 'I\'m going to get hate for this, but [opinion].', 'I\'m going to get hate for this, but monsteras are boring.'],
+  ['contrarian', '"[Common advice]" is the worst advice for [audience].', '"Water once a week" is the worst advice for beginners.'],
+  ['contrarian', 'Don\'t buy [thing] until you watch this.', 'Don\'t buy a fiddle leaf fig until you watch this.'],
+
+  ['mistake', 'If your [thing] looks like this, you\'re [mistake].', 'If your leaves look like this, you\'re overwatering.'],
+  ['mistake', '[Number] mistakes that are killing your [thing].', '3 mistakes that are killing your succulents.'],
+  ['mistake', 'Still struggling with [problem]? It\'s probably this.', 'Still struggling with fungus gnats? It\'s probably this.'],
+  ['mistake', 'The #1 mistake I see with [topic].', 'The #1 mistake I see with repotting.'],
+  ['mistake', 'I killed [number] [things] so you don\'t have to.', 'I killed 12 calatheas so you don\'t have to.'],
+  ['mistake', 'Your [thing] isn\'t [problem] because of [assumed cause].', 'Your plant isn\'t dying because of too little water.'],
+  ['mistake', 'Tired of [frustration]? Try this.', 'Tired of brown leaf tips? Try this.'],
+  ['mistake', 'Why does my [thing] keep [problem]? Let\'s fix it.', 'Why does my orchid keep dropping buds? Let\'s fix it.'],
+
+  ['result', 'This [thing] went from [before] to [after] in [time].', 'This pothos went from 3 leaves to a jungle in 6 months.'],
+  ['result', 'Here\'s how I got [result] without [pain].', 'Here\'s how I got my orchid to rebloom without fertilizer.'],
+  ['result', 'This is what [time] of [habit] looks like.', 'This is what one year of propagating looks like.'],
+  ['result', 'Look at this [result]. Here\'s exactly how.', 'Look at these roots. Here\'s exactly how.'],
+  ['result', '[Result] for under [cost].', 'A full plant shelf for under $30.'],
+  ['result', 'I saved this [thing] from [bad state]. Here\'s how.', 'I saved this monstera from root rot. Here\'s how.'],
+  ['result', 'The easiest way to get [result].', 'The easiest way to get more plants for free.'],
+  ['result', 'From [before] to [after]: here\'s what changed.', 'From bare stems to full leaves: here\'s what changed.'],
+
+  ['list', '[Number] [things] every [audience] should know.', '5 plants every beginner should own.'],
+  ['list', '[Number] signs your [thing] needs [action].', '3 signs your plant needs repotting.'],
+  ['list', '[Number] [things] I\'d never [do/buy] again.', '3 plants I\'d never buy again.'],
+  ['list', 'Ranking [category] from worst to best.', 'Ranking low-light plants from worst to best.'],
+  ['list', '[Number] cheap hacks for [goal].', '4 cheap hacks for higher humidity.'],
+  ['list', '[Number] [things] that survive [hard condition].', '5 plants that survive a dark bathroom.'],
+  ['list', 'The only [number] [things] you need for [goal].', 'The only 3 tools you need to repot.'],
+  ['list', '[Number] "[easy] [things]" that are actually [hard].', '3 "easy" plants that are actually hard.'],
+
+  ['story', 'I almost gave up on [thing] until [event].', 'I almost gave up on my calathea until I changed one thing.'],
+  ['story', 'Story time: the day I [event].', 'Story time: the day I found mealybugs on everything.'],
+  ['story', '[Time] ago I [situation]. Now look.', 'A year ago I bought this half-dead plant for $2. Now look.'],
+  ['story', 'This [thing] has a story.', 'This plant has been in my family for 20 years. It has a story.'],
+  ['story', 'Nobody believed me when I said [claim].', 'Nobody believed me when I said this cutting would root.'],
+  ['story', 'Let me tell you how I accidentally [result].', 'Let me tell you how I accidentally grew an avocado tree.'],
+  ['story', 'I made a huge mistake with [thing].', 'I made a huge mistake with my favorite monstera.'],
+  ['story', 'This is the [thing] that started it all.', 'This is the plant that started my whole collection.'],
+
+  ['question', 'Do you [common action]? Watch this first.', 'Do you water on a schedule? Watch this first.'],
+  ['question', 'Why does nobody [action]?', 'Why does nobody talk about cleaning plant leaves?'],
+  ['question', 'What would you do if your [thing] [problem]?', 'What would you do if your plant suddenly dropped all its leaves?'],
+  ['question', 'Is [thing] actually worth it?', 'Is expensive plant soil actually worth it?'],
+  ['question', 'Can you really [claim]? Let\'s test it.', 'Can you really grow a pineapple from the top? Let\'s test it.'],
+  ['question', '[Thing A] or [thing B]: which one wins?', 'Terracotta or plastic pots: which one wins?'],
+  ['question', 'Ever wondered why [thing happens]?', 'Ever wondered why your plant leans toward the window?'],
+  ['question', 'How much [resource] does a [thing] really need?', 'How much light does a snake plant really need?'],
+
+  ['pov', 'POV: you just [situation].', 'POV: you just brought home your first plant.'],
+  ['pov', 'POV: you\'re a [identity] and [situation].', 'POV: you\'re a plant parent and it\'s repotting day.'],
+  ['pov', 'If you [identity trait], this is for you.', 'If you have a dark apartment, this is for you.'],
+  ['pov', 'Tell me you\'re a [identity] without telling me.', 'Tell me you\'re a plant person without telling me.'],
+  ['pov', 'Things only [identity] will understand.', 'Things only plant people will understand.'],
+  ['pov', 'When you [relatable situation]...', 'When you said "just one more plant" ten plants ago...'],
+  ['pov', 'Me explaining [topic] to my [person].', 'Me explaining to my partner why we need another pot.'],
+  ['pov', 'For everyone who just [situation].', 'For everyone who just got a plant as a gift.'],
+].map(([type, text, example], i) => ({ id: 'h' + i, type, text, example }));
+
+// kind: 'hook' and 'cta' beats get a library picker. secs = rough length of the beat.
+const B = (label, secs, tip, kind = 'body') => ({ label, secs, tip, kind });
+const HOOK = (tip = 'Stop the scroll in the first 3 seconds. Say it and show it on screen.') => B('Hook', 3, tip, 'hook');
+const CTA = (tip = 'One clear ask. Give them a reason to do it.') => B('CTA', 3, tip, 'cta');
+
+const FORMATS = [
+  { id: 'howto', name: 'How to', desc: 'Teach one thing in clear steps.', beats: [
+    HOOK(), B('Why it matters', 4, 'What they will be able to do, and why they should care.'),
+    B('Step 1', 6, 'One action per step. Show your hands doing it.'), B('Step 2', 6, ''), B('Step 3', 6, ''),
+    B('Result', 5, 'Show the finished result.'), CTA() ] },
+  { id: 'topn', name: 'Top N list', desc: 'A numbered list. Easy to follow, easy to save.', beats: [
+    HOOK('Say the number up front: "5 plants that…"'), B('Item 1', 6, 'Name it, then one reason.'), B('Item 2', 6, ''), B('Item 3', 6, ''),
+    B('Best item', 6, 'Save the strongest one for last so they keep watching.'), CTA('Ask what they would add to the list.') ] },
+  { id: 'myth', name: 'Myth vs fact', desc: 'Challenge a belief people hold.', beats: [
+    HOOK(), B('Myth', 5, 'State the belief the way people actually say it.'), B('Fact', 7, 'What is actually true, in one sentence.'),
+    B('Proof', 8, 'Show it or explain why. A quick demo beats talking.'), B('Do this instead', 6, 'The practical takeaway.'), CTA() ] },
+  { id: 'mistakes', name: 'Mistakes to avoid', desc: 'Name the mistakes and give a fix for each.', beats: [
+    HOOK(), B('Mistake 1 + fix', 7, 'Show the mistake, then the fix.'), B('Mistake 2 + fix', 7, ''),
+    B('Mistake 3 + fix', 7, 'Put the most common mistake here.'), CTA('Ask which mistake they were making.') ] },
+  { id: 'beforeafter', name: 'Before / after', desc: 'A transformation. Show the after first.', beats: [
+    HOOK('Flash the "after" in the first second, then cut back.'), B('Before', 4, 'Show how bad it was.'),
+    B('Process', 12, 'Quick cuts of the key steps only.'), B('After reveal', 5, 'Slow down. Let the result breathe.'),
+    B('Key takeaway', 4, 'The one thing that made the difference.'), CTA() ] },
+  { id: 'dodont', name: 'Do this, not that', desc: 'Side-by-side wrong vs right.', beats: [
+    HOOK(), B('Don\'t #1', 5, 'Show the wrong way (red X on screen).'), B('Do #1', 5, 'Show the right way (green check).'),
+    B('Don\'t #2', 5, ''), B('Do #2', 5, ''), CTA() ] },
+  { id: 'story', name: 'Story time', desc: 'A short personal story with a lesson.', beats: [
+    HOOK('Start in the middle of the action.'), B('Setup', 6, 'Who, where, what you wanted.'), B('The turn', 8, 'What went wrong or surprised you.'),
+    B('What happened', 10, ''), B('Lesson', 5, 'What the viewer should take from it.'), CTA() ] },
+  { id: 'routine', name: 'Day in the life / routine', desc: 'Moments from a routine, fast cuts.', beats: [
+    HOOK(), B('Moment 1', 5, 'One clip, one caption.'), B('Moment 2', 5, ''), B('Moment 3', 5, ''), B('Moment 4', 5, ''),
+    B('Wrap-up', 4, 'How it all ends, or how you feel.'), CTA() ] },
+  { id: 'tier', name: 'Tier ranking', desc: 'Rank things into tiers. Built for comments.', beats: [
+    HOOK('"Ranking [category]. You won\'t agree with #1."'), B('Criteria', 4, 'How you are judging, in one line.'),
+    B('S tier', 6, ''), B('A tier', 6, ''), B('B tier', 6, ''), B('Bottom tier', 6, 'The controversial pick goes here.'),
+    CTA('Ask them to post their own ranking.') ] },
+  { id: 'fix', name: 'Problem → fix', desc: 'Diagnose a problem and solve it.', beats: [
+    HOOK(), B('Symptoms', 5, 'Show what the problem looks like.'), B('Cause', 6, 'Why it happens.'),
+    B('Fix', 10, 'Step by step.'), B('Prevention', 5, 'How to stop it happening again.'), CTA() ] },
+  { id: 'compare', name: 'This or that', desc: 'Compare two options and pick a winner.', beats: [
+    HOOK(), B('Option A', 7, 'Best point and worst point.'), B('Option B', 7, 'Same structure as A.'),
+    B('Verdict', 6, 'Pick one. Don\'t sit on the fence.'), B('Who should pick which', 5, ''), CTA() ] },
+  { id: 'test', name: 'Test it / experiment', desc: 'Try something and show what happened.', beats: [
+    HOOK('Ask the question you will answer: "Does X really work?"'), B('Setup', 6, 'What you are testing and how.'),
+    B('Wait / time-lapse', 8, 'Show time passing.'), B('Result', 6, ''), B('Verdict', 5, 'Would you do it again?'), CTA() ] },
+  { id: 'reply', name: 'Reply to a comment', desc: 'Answer a viewer question.', beats: [
+    HOOK('Put the comment on screen and read it out.'), B('Short answer', 5, 'Answer straight away.'),
+    B('Explain', 12, ''), B('Example', 8, 'Show it on a real plant.'), CTA('Ask for the next question.') ] },
+  { id: 'haul', name: 'Haul / unboxing', desc: 'Show what you got, with quick reactions.', beats: [
+    HOOK(), B('Item 1', 6, 'Show it, price or where from, quick reaction.'), B('Item 2', 6, ''), B('Item 3', 6, ''),
+    B('Favorite', 5, 'Pick your favorite and say why.'), CTA() ] },
+];
+const BLANK_FORMAT = { id: 'blank', name: 'Blank script', desc: 'Just a hook, one point, and a CTA. Build your own.',
+  beats: [HOOK(), B('Point', 8, ''), CTA()] };
+
+const CTA_TYPES = { follow: 'Follow', save: 'Save', comment: 'Comment', share: 'Share' };
+const CTAS = [
+  ['follow', 'Follow for part 2.', 'Follow for part 2, where I repot it.'],
+  ['follow', 'Follow if you want to see how this turns out.', 'Follow if you want to see how this cutting turns out in a month.'],
+  ['follow', 'Follow for one [topic] tip every [day/week].', 'Follow for one plant tip every day.'],
+  ['save', 'Save this for your next [moment].', 'Save this for your next repot.'],
+  ['save', 'Save this so you remember when [situation].', 'Save this so you remember when your leaves start yellowing.'],
+  ['save', 'Save this list before you [action].', 'Save this list before you go plant shopping.'],
+  ['comment', 'Comment your [thing] and I\'ll tell you [answer].', 'Comment your plant and I\'ll tell you how often to water it.'],
+  ['comment', 'Which one are you: [A] or [B]? Comment below.', 'Which one are you: overwaterer or underwaterer? Comment below.'],
+  ['comment', 'What would you add? Tell me in the comments.', 'What would you add? Tell me in the comments.'],
+  ['comment', 'Comment "[word]" and I\'ll make a video on [topic].', 'Comment "ROOTS" and I\'ll make a full video on root rot.'],
+  ['comment', 'Tell me your worst [experience] below.', 'Tell me your worst plant fail below.'],
+  ['comment', 'Rate my [thing] from 1 to 10 in the comments.', 'Rate my plant shelf from 1 to 10 in the comments.'],
+  ['share', 'Send this to someone who [trait].', 'Send this to someone who kills every plant.'],
+  ['share', 'Tag the friend who [trait].', 'Tag the friend who has too many plants.'],
+  ['share', 'Share this with your [group] before they [mistake].', 'Share this with your plant group before they repot in winter.'],
+].map(([type, text, example], i) => ({ id: 'c' + i, type, text, example }));
+
+const STARTER_TYPES = {
+  question: 'Question', thisorthat: 'This or that', hottake: 'Hot take', showyours: 'Show yours',
+  decide: 'Help me decide', fill: 'Fill in the blank', confession: 'Confession', challenge: 'Challenge', react: 'React / poll',
+};
+const STARTERS = [
+  ['question', 'What\'s one [topic] tip you wish you knew sooner?', 'What\'s one plant tip you wish you knew sooner?'],
+  ['question', 'What\'s the [thing] you\'re most proud of right now? Tell us why.', 'What\'s the plant you\'re most proud of right now? Tell us why.'],
+  ['question', 'Beginners: what\'s the one thing about [topic] that still confuses you?', 'Beginners: what\'s the one thing about watering that still confuses you?'],
+  ['question', 'What\'s your go-to [thing] for [situation]?', 'What\'s your go-to plant for a dark corner?'],
+  ['question', 'If you could only keep one [thing], which would it be?', 'If you could only keep one plant, which would it be?'],
+
+  ['thisorthat', '[A] or [B]? Pick one and defend it.', 'Terracotta or plastic? Pick one and defend it.'],
+  ['thisorthat', 'Team [A] or team [B]?', 'Team bottom watering or team top watering?'],
+  ['thisorthat', 'Would you rather [option A] or [option B]?', 'Would you rather have one huge monstera or ten small plants?'],
+  ['thisorthat', '[A], [B] or [C]: which is your favorite?', 'Pothos, philodendron or hoya: which is your favorite?'],
+
+  ['hottake', 'Hot take: [opinion]. Agree or disagree?', 'Hot take: misting does nothing. Agree or disagree?'],
+  ['hottake', 'What\'s your most unpopular [topic] opinion?', 'What\'s your most unpopular plant opinion?'],
+  ['hottake', 'What\'s the most overrated [thing]? I\'ll go first: [mine].', 'What\'s the most overrated plant? I\'ll go first: fiddle leaf fig.'],
+  ['hottake', 'What\'s the most underrated [thing] nobody talks about?', 'What\'s the most underrated houseplant nobody talks about?'],
+
+  ['showyours', 'Show us your [thing]! Photos in the comments.', 'Show us your windowsill! Photos in the comments.'],
+  ['showyours', 'Post a before and after of your [thing].', 'Post a before and after of your plant shelf.'],
+  ['showyours', 'Show your newest [thing] and where you got it.', 'Show your newest plant and where you got it.'],
+  ['showyours', 'Photo dump: your [thing] right now, no tidying up first.', 'Photo dump: your plant corner right now, no tidying up first.'],
+  ['showyours', 'Show us the [thing] you\'re secretly proud of, even if it\'s ugly.', 'Show us the plant you\'re secretly proud of, even if it\'s ugly.'],
+
+  ['decide', 'Help me decide: [option A] or [option B] for [situation]?', 'Help me decide: snake plant or ZZ for my office?'],
+  ['decide', 'I have [budget or constraint]. What [thing] should I get?', 'I have $20 and a north window. What plant should I get?'],
+  ['decide', 'My [thing] is doing this. What would you do?', 'My calathea leaves are curling. What would you do?'],
+  ['decide', 'Where should I put my [thing]: [place A] or [place B]?', 'Where should I put my monstera: by the window or in the hallway?'],
+
+  ['fill', 'Finish this sentence: "You know you\'re a [identity] when..."', 'Finish this sentence: "You know you\'re a plant person when..."'],
+  ['fill', 'Describe your [topic] journey in 3 words.', 'Describe your plant journey in 3 words.'],
+  ['fill', 'Fill in the blank: "The best [thing] I ever bought was ___."', 'Fill in the blank: "The best plant tool I ever bought was ___."'],
+  ['fill', 'Finish this: "I\'ll never [action] again because..."', 'Finish this: "I\'ll never repot in winter again because..."'],
+
+  ['confession', 'Confession time: what\'s the [topic] mistake you still make?', 'Confession time: what\'s the plant mistake you still make?'],
+  ['confession', 'Be honest: how many [things] do you actually have?', 'Be honest: how many plants do you actually have?'],
+  ['confession', 'What\'s the [thing] you lost that still haunts you?', 'What\'s the plant you killed that still haunts you?'],
+  ['confession', 'How much did you spend on [topic] this month? No judgment.', 'How much did you spend on plants this month? No judgment.'],
+
+  ['challenge', 'This week\'s challenge: [challenge]. Who\'s in?', 'This week\'s challenge: propagate one cutting. Who\'s in?'],
+  ['challenge', '[Number]-day [topic] challenge starts [day]. Post your day 1 below.', '7-day plant cleaning challenge starts Monday. Post your day 1 below.'],
+  ['challenge', 'Post your [thing] and rate the one above yours from 1 to 10.', 'Post your plant and rate the one above yours from 1 to 10.'],
+
+  ['react', 'React [emoji 1] if [A], [emoji 2] if [B].', 'React 💧 if you overwater, 🏜️ if you underwater.'],
+  ['react', 'Quick poll: [question]? A) [option] B) [option] C) [option]', 'Quick poll: how often do you water? A) weekly B) when it\'s dry C) when I remember'],
+  ['react', 'Tap ❤️ if you\'ve ever [relatable thing].', 'Tap ❤️ if you\'ve ever bought a plant just because it was on sale.'],
+  ['react', 'Rate [thing] with an emoji: 🔥 love it, 😐 meh, 👎 not for me.', 'Rate this variegated monstera with an emoji: 🔥 love it, 😐 meh, 👎 not for me.'],
+  ['react', 'What should I post about next? 1️⃣ [topic] 2️⃣ [topic] 3️⃣ [topic]', 'What should I post about next? 1️⃣ repotting 2️⃣ pests 3️⃣ propagation'],
+  ['react', 'Good morning! Drop a [emoji] if you [daily habit] today.', 'Good morning! Drop a 🌱 if you watered something today.'],
+].map(([type, text, example], i) => ({ id: 's' + i, type, text, example }));
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
+
+const BLANK_RE = /\[[^\]\n]+\]/g;
+const $ = (sel, el = document) => el.querySelector(sel);
+
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'value') el.value = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat(Infinity)) {
+    if (kid == null || kid === false) continue;
+    el.append(kid.nodeType ? kid : String(kid));
+  }
+  return el;
+}
+
+// Text with [blanks] wrapped in highlighted <mark>s.
+function withBlanks(text) {
+  return text.split(/(\[[^\]\n]+\])/).filter(Boolean)
+    .map(part => BLANK_RE.test(part) ? (BLANK_RE.lastIndex = 0, h('mark', { class: 'blank' }, part)) : part);
+}
+function countBlanks(...texts) {
+  return texts.reduce((n, t) => n + ((t || '').match(BLANK_RE) || []).length, 0);
+}
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+function ago(t) {
+  const s = Math.round((Date.now() - t) / 1000);
+  if (s < 60) return 'just now';
+  const m = Math.round(s / 60); if (m < 60) return m + ' min ago';
+  const hr = Math.round(m / 60); if (hr < 24) return hr + ' h ago';
+  const d = Math.round(hr / 24); if (d < 30) return d + ' d ago';
+  return new Date(t).toLocaleDateString();
+}
+let toastTimer;
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* fall back below */ }
+  const ta = h('textarea', { style: 'position:fixed;opacity:0' }); ta.value = text;
+  document.body.append(ta); ta.select();
+  let ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  ta.remove(); return ok;
+}
+function autoGrow(ta) { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 2 + 'px'; }
+// Select the first [blank] at or after `from` in a textarea; returns whether one was found.
+function selectBlank(ta, from = 0) {
+  BLANK_RE.lastIndex = 0;
+  let m;
+  while ((m = BLANK_RE.exec(ta.value))) {
+    if (m.index >= from) { ta.focus(); ta.setSelectionRange(m.index, m.index + m[0].length); return true; }
+  }
+  return false;
+}
+
+/* ------------------------------------------------------------------ */
+/* Storage                                                             */
+/* ------------------------------------------------------------------ */
+
+const KEY = 'hookbook.scripts.v1';
+function loadScripts() {
+  try { const v = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(v) ? v : []; }
+  catch (e) { return []; }
+}
+let saveTimer;
+function persist() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try { localStorage.setItem(KEY, JSON.stringify(scripts)); }
+    catch (e) { toast('Could not save: browser storage is blocked or full. Export a backup.'); }
+  }, 250);
+}
+
+/* ------------------------------------------------------------------ */
+/* State                                                               */
+/* ------------------------------------------------------------------ */
+
+let scripts = loadScripts();
+let view = 'scripts';          // 'scripts' | 'build' | 'library'
+let current = null;            // the script open in Build
+let pending = null;            // { kind: 'hook'|'cta', text } chosen in Library before a format
+let listQuery = '';
+let lib = { tab: 'hooks', query: '', type: 'all' };
+
+function go(v) { view = v; render(); window.scrollTo(0, 0); }
+
+// Called on every edit: stamps the script and saves it (first edit adds it to the list).
+function touch() {
+  current.updated = Date.now();
+  if (!scripts.includes(current)) scripts.unshift(current);
+  persist();
+}
+
+function newScript(format) {
+  const now = Date.now();
+  const s = {
+    id: uid(), title: '', formatId: format.id, formatName: format.name, created: now, updated: now,
+    beats: format.beats.map(b => ({ id: uid(), label: b.label, tip: b.tip, secs: b.secs, kind: b.kind, say: '', screen: '', shot: '' })),
+  };
+  current = s;
+  if (pending) {
+    const beats = pending.kind === 'cta' ? [...s.beats].reverse() : s.beats;
+    const target = beats.find(b => b.kind === pending.kind) || (pending.kind === 'cta' ? s.beats[s.beats.length - 1] : s.beats[0]);
+    target.say = pending.text;
+    if (pending.kind === 'hook') target.screen = pending.text;
+    pending = null;
+    touch();
+  }
+  go('build');
+}
+
+function displayTitle(s) {
+  if (s.title.trim()) return s.title.trim();
+  const first = s.beats.find(b => b.say.trim());
+  return first ? first.say.trim().slice(0, 70) : 'Untitled script';
+}
+function totalSecs(s) { return s.beats.reduce((n, b) => n + (Number(b.secs) || 0), 0); }
+
+function scriptText(s) {
+  const lines = [displayTitle(s).toUpperCase(), `${s.formatName} · ~${totalSecs(s)}s`, ''];
+  let t = 0;
+  s.beats.forEach((b, i) => {
+    const secs = Number(b.secs) || 0;
+    lines.push(`${i + 1}. ${(b.label || 'Beat').toUpperCase()} (${t}–${t + secs}s)`);
+    t += secs;
+    if (b.say.trim()) lines.push('SAY: ' + b.say.trim());
+    if (b.screen.trim()) lines.push('ON SCREEN: ' + b.screen.trim());
+    if (b.shot.trim()) lines.push('SHOT: ' + b.shot.trim());
+    lines.push('');
+  });
+  return lines.join('\n').trim() + '\n';
+}
+
+/* ------------------------------------------------------------------ */
+/* Render                                                              */
+/* ------------------------------------------------------------------ */
+
+function renderTabs() {
+  const tabs = [['scripts', 'My scripts'], ['build', 'Build'], ['library', 'Library']];
+  $('#tabs').replaceChildren(...tabs.map(([v, label]) =>
+    h('button', { class: view === v ? 'on' : '', onclick: () => go(v) }, label)));
+}
+
+function render() {
+  renderTabs();
+  const app = $('#app');
+  if (view === 'scripts') app.replaceChildren(renderScripts());
+  else if (view === 'build') app.replaceChildren(current ? renderEditor() : renderFormatPicker());
+  else app.replaceChildren(renderLibrary());
+  app.querySelectorAll('textarea').forEach(autoGrow);
+}
+
+/* ---- My scripts ---- */
+
+function renderScripts() {
+  const q = listQuery.trim().toLowerCase();
+  const sorted = [...scripts].sort((a, b) => b.updated - a.updated);
+  const shown = q ? sorted.filter(s => JSON.stringify([s.title, s.formatName, s.beats]).toLowerCase().includes(q)) : sorted;
+  const fileInput = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none', onchange: e => importFile(e.target.files[0]) });
+
+  const list = shown.length
+    ? h('div', { class: 'stack' }, shown.map(s => h('div', { class: 'card script-row', onclick: () => { current = s; go('build'); } },
+        h('div', { style: 'flex:1;min-width:0' },
+          h('div', { class: 'title' }, displayTitle(s)),
+          h('div', { class: 'muted small' }, `${s.formatName} · ${s.beats.length} beats · ~${totalSecs(s)}s · edited ${ago(s.updated)}`)),
+        h('button', { class: 'btn ghost', title: 'Duplicate', onclick: e => { e.stopPropagation(); duplicate(s); } }, 'Duplicate'),
+        h('button', { class: 'btn ghost danger', title: 'Delete', onclick: e => { e.stopPropagation(); removeScript(s); } }, 'Delete'))))
+    : h('div', { class: 'card empty' },
+        scripts.length ? h('p', { class: 'muted' }, 'No scripts match your search.') : [
+          h('p', { style: 'font-size:17px;font-weight:600;margin:0 0 4px' }, 'No scripts yet'),
+          h('p', { class: 'muted', style: 'margin:0 0 14px' }, 'Pick a format, choose a hook, fill in the beats.'),
+          h('button', { class: 'btn primary', onclick: startNew }, 'New script')]);
+
+  return h('div', { class: 'stack' },
+    h('div', { class: 'row' }, h('h2', null, 'My scripts'), h('span', { class: 'spacer' }),
+      h('button', { class: 'btn', onclick: exportAll }, 'Export'),
+      h('button', { class: 'btn', onclick: () => fileInput.click() }, 'Import'), fileInput,
+      h('button', { class: 'btn primary', onclick: startNew }, 'New script')),
+    scripts.length ? h('input', { class: 'text', placeholder: 'Search scripts…', value: listQuery,
+      oninput: e => { listQuery = e.target.value; const pos = e.target.selectionStart; render(); const i = $('#app input.text'); i.focus(); i.setSelectionRange(pos, pos); } }) : null,
+    list,
+    h('p', { class: 'muted small' }, 'Scripts are saved in this browser only, for this file location. Use Export now and then to keep a backup.'));
+}
+
+function startNew() { current = null; pending = null; go('build'); }
+
+function duplicate(s) {
+  const now = Date.now();
+  const copy = JSON.parse(JSON.stringify(s));
+  Object.assign(copy, { id: uid(), title: displayTitle(s) + ' (copy)', created: now, updated: now });
+  copy.beats.forEach(b => { b.id = uid(); });
+  scripts.unshift(copy); persist(); render(); toast('Duplicated');
+}
+function removeScript(s) {
+  if (!confirm(`Delete "${displayTitle(s)}"? This cannot be undone.`)) return;
+  scripts = scripts.filter(x => x !== s);
+  if (current === s) current = null;
+  persist(); render(); toast('Deleted');
+}
+
+function exportAll() {
+  const data = { app: 'hookbook', version: 1, exported: new Date().toISOString(), scripts };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = h('a', { href: URL.createObjectURL(blob), download: `hookbook-backup-${new Date().toISOString().slice(0, 10)}.json` });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast(`Exported ${scripts.length} script${scripts.length === 1 ? '' : 's'}`);
+}
+
+function isScript(s) {
+  return s && typeof s.id === 'string' && Array.isArray(s.beats) && s.beats.every(b => b && typeof b === 'object');
+}
+function importFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    let incoming;
+    try {
+      const data = JSON.parse(reader.result);
+      incoming = Array.isArray(data) ? data : data.scripts;
+      if (!Array.isArray(incoming)) throw new Error('no scripts');
+    } catch (e) { toast('That file is not a Hookbook backup.'); return; }
+    let added = 0, updated = 0;
+    for (const raw of incoming.filter(isScript)) {
+      const s = {
+        id: raw.id, title: String(raw.title || ''), formatId: String(raw.formatId || 'blank'), formatName: String(raw.formatName || 'Script'),
+        created: Number(raw.created) || Date.now(), updated: Number(raw.updated) || Date.now(),
+        beats: raw.beats.map(b => ({ id: String(b.id || uid()), label: String(b.label || 'Beat'), tip: String(b.tip || ''),
+          secs: Number(b.secs) || 0, kind: ['hook', 'cta'].includes(b.kind) ? b.kind : 'body',
+          say: String(b.say || ''), screen: String(b.screen || ''), shot: String(b.shot || '') })),
+      };
+      const i = scripts.findIndex(x => x.id === s.id);
+      if (i === -1) { scripts.push(s); added++; }
+      else if (s.updated > scripts[i].updated) { if (current === scripts[i]) current = s; scripts[i] = s; updated++; }
+    }
+    persist(); render();
+    toast(`Imported: ${added} new, ${updated} updated`);
+  };
+  reader.readAsText(file);
+}
+
+/* ---- Build: format picker ---- */
+
+function renderFormatPicker() {
+  const card = f => h('button', { class: 'card format-card stack', onclick: () => newScript(f) },
+    h('div', { class: 'row' }, h('strong', null, f.name), h('span', { class: 'spacer' }),
+      h('span', { class: 'tag' }, `~${f.beats.reduce((n, b) => n + b.secs, 0)}s`)),
+    h('div', { class: 'muted small' }, f.desc),
+    h('div', { class: 'beats-line' }, f.beats.map(b => b.label).join(' → ')));
+  return h('div', { class: 'stack' },
+    h('h2', null, 'New script: pick a format'),
+    pending ? h('div', { class: 'banner row' },
+      h('span', null, `Starting with this ${pending.kind === 'cta' ? 'CTA' : 'hook'}: `, h('strong', null, withBlanks(pending.text))),
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'btn ghost', onclick: () => { pending = null; render(); } }, 'Remove')) : null,
+    h('div', { class: 'grid' }, [...FORMATS, BLANK_FORMAT].map(card)));
+}
+
+/* ---- Build: editor ---- */
+
+function renderEditor() {
+  const s = current;
+  const beatsBox = h('div', { class: 'stack' });
+  const meta = h('div', { class: 'muted small' });
+  const updateMeta = () => {
+    meta.textContent = `${s.formatName} · ${s.beats.length} beats · ~${totalSecs(s)}s`;
+    let t = 0;
+    beatsBox.querySelectorAll('.timing').forEach((el, i) => {
+      const secs = Number(s.beats[i].secs) || 0; el.textContent = `${t}–${t + secs}s`; t += secs;
+    });
+  };
+  const rerender = () => { render(); };
+
+  s.beats.forEach((b, i) => beatsBox.append(beatCard(s, b, i, updateMeta, rerender)));
+
+  const copy = async () => {
+    const ok = await copyText(scriptText(s));
+    const blanks = countBlanks(...s.beats.flatMap(b => [b.say, b.screen, b.shot]));
+    if (!ok) toast('Copy failed. Select the text manually.');
+    else toast(blanks ? `Copied. ${blanks} blank${blanks === 1 ? '' : 's'} still unfilled.` : 'Copied to clipboard');
+  };
+
+  const el = h('div', { class: 'stack' },
+    h('div', { class: 'row', style: 'align-items:flex-start' },
+      h('div', { style: 'flex:1;min-width:220px' },
+        h('input', { class: 'text title-input', placeholder: 'Untitled script', value: s.title,
+          oninput: e => { s.title = e.target.value; touch(); } }),
+        meta),
+      h('button', { class: 'btn', onclick: () => go('scripts') }, 'All scripts'),
+      h('button', { class: 'btn', onclick: startNew }, 'New'),
+      h('button', { class: 'btn primary', onclick: copy }, 'Copy script')),
+    beatsBox,
+    h('div', { class: 'row' },
+      h('button', { class: 'btn', onclick: () => {
+        s.beats.push({ id: uid(), label: 'New beat', tip: '', secs: 5, kind: 'body', say: '', screen: '', shot: '' });
+        touch(); rerender();
+        const labels = $('#app').querySelectorAll('.beat-label'); const last = labels[labels.length - 1];
+        last.focus(); last.select();
+      } }, '+ Add beat'),
+      h('span', { class: 'muted small' }, 'Tip: press Tab inside a field to jump to the next [blank]. Edits save automatically.')));
+  updateMeta();
+  return el;
+}
+
+function beatCard(s, b, i, updateMeta, rerender) {
+  const badge = h('span', { class: 'blank-badge' });
+  const updateBadge = () => {
+    const n = countBlanks(b.say, b.screen, b.shot);
+    badge.textContent = `${n} blank${n === 1 ? '' : 's'} to fill`;
+    badge.style.display = n ? '' : 'none';
+  };
+  const move = d => {
+    const j = i + d; if (j < 0 || j >= s.beats.length) return;
+    [s.beats[i], s.beats[j]] = [s.beats[j], s.beats[i]]; touch(); rerender();
+  };
+  const remove = () => {
+    if ((b.say + b.screen + b.shot).trim() && !confirm(`Delete the "${b.label}" beat and its text?`)) return;
+    s.beats.splice(i, 1); touch(); rerender();
+  };
+
+  const fields = {};
+  const field = (key, label, placeholder) => {
+    const ta = h('textarea', { rows: 1, placeholder, value: b[key],
+      oninput: e => { b[key] = e.target.value; autoGrow(e.target); updateBadge(); touch(); },
+      onkeydown: e => {
+        if (e.key === 'Tab' && !e.shiftKey && selectBlank(e.target, e.target.selectionEnd)) e.preventDefault();
+      } });
+    fields[key] = ta;
+    return h('div', { class: 'field' }, h('label', null, label), ta);
+  };
+
+  const pickKind = b.kind === 'hook' || b.kind === 'cta' ? b.kind : null;
+  const card = h('div', { class: 'card' },
+    h('div', { class: 'beat-head' },
+      h('span', { class: 'beat-num' }, i + 1),
+      h('input', { class: 'text beat-label', value: b.label, 'aria-label': 'Beat name',
+        oninput: e => { b.label = e.target.value; touch(); } }),
+      badge,
+      h('span', { class: 'timing' }),
+      h('input', { class: 'text secs', type: 'number', min: 0, max: 600, value: b.secs, title: 'Seconds', 'aria-label': 'Seconds',
+        oninput: e => { b.secs = Math.max(0, Number(e.target.value) || 0); updateMeta(); touch(); } }),
+      h('button', { class: 'btn ghost', title: 'Move up', disabled: i === 0, onclick: () => move(-1) }, '↑'),
+      h('button', { class: 'btn ghost', title: 'Move down', disabled: i === s.beats.length - 1, onclick: () => move(1) }, '↓'),
+      h('button', { class: 'btn ghost danger', title: 'Delete beat', onclick: remove }, '✕')),
+    b.tip ? h('div', { class: 'tip' }, b.tip) : null,
+    pickKind ? h('div', { class: 'pick' }, h('button', { class: 'btn', onclick: () => openPicker(pickKind, text => {
+      b.say = text;
+      if (pickKind === 'hook' && !b.screen.trim()) b.screen = text;
+      touch(); rerender();
+      const say = $('#app').querySelectorAll('.card')[i].querySelector('textarea');
+      if (!selectBlank(say, 0)) say.focus();
+    }) }, pickKind === 'hook' ? '☰ Pick a hook' : '☰ Pick a CTA')) : null,
+    h('div', { class: 'fields' },
+      field('say', 'Say', b.kind === 'hook' ? 'The first words out of your mouth…' : 'What you say…'),
+      field('screen', 'On screen', 'Text overlay (optional)'),
+      field('shot', 'Shot', 'What the camera shows (optional)')));
+  updateBadge();
+  return card;
+}
+
+/* ---- Picker modal (hooks / CTAs) ---- */
+
+function openPicker(kind, onPick) {
+  const items = kind === 'hook' ? HOOKS : CTAS;
+  const types = kind === 'hook' ? HOOK_TYPES : CTA_TYPES;
+  const st = { query: '', type: 'all' };
+  const body = h('div', { class: 'modal-body stack' });
+  const chips = h('div', { class: 'chips' });
+  const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+
+  const draw = () => {
+    chips.replaceChildren(...[['all', 'All'], ...Object.entries(types)].map(([k, label]) =>
+      h('button', { class: st.type === k ? 'on' : '', onclick: () => { st.type = k; draw(); } }, label)));
+    const shown = filterItems(items, st.query, st.type);
+    body.replaceChildren(...(shown.length ? shown.map(it => h('button', { class: 'card pick-item', onclick: () => { close(); onPick(it.text); } },
+      h('div', { class: 'item-text' }, withBlanks(it.text)),
+      h('div', { class: 'example' }, 'e.g. ' + it.example))) : [h('p', { class: 'muted' }, 'Nothing matches.')]));
+  };
+
+  const search = h('input', { class: 'text', placeholder: 'Search…', oninput: e => { st.query = e.target.value; draw(); } });
+  const overlay = h('div', { class: 'overlay', onclick: e => { if (e.target === overlay) close(); } },
+    h('div', { class: 'modal' },
+      h('div', { class: 'modal-head stack' },
+        h('div', { class: 'row' }, h('strong', null, kind === 'hook' ? 'Pick a hook' : 'Pick a CTA'), h('span', { class: 'spacer' }),
+          h('button', { class: 'btn ghost', onclick: close }, 'Close')),
+        search, chips),
+      body));
+  document.body.append(overlay);
+  document.addEventListener('keydown', onKey);
+  draw(); search.focus();
+}
+
+function filterItems(items, query, type) {
+  const q = query.trim().toLowerCase();
+  return items.filter(it => (type === 'all' || it.type === type) &&
+    (!q || (it.text + ' ' + it.example).toLowerCase().includes(q)));
+}
+
+/* ---- Library ---- */
+
+function renderLibrary() {
+  const tabs = [['hooks', `Hooks (${HOOKS.length})`], ['formats', `Formats (${FORMATS.length})`],
+    ['ctas', `CTAs (${CTAS.length})`], ['starters', `Discussion starters (${STARTERS.length})`]];
+  const types = { hooks: HOOK_TYPES, ctas: CTA_TYPES, starters: STARTER_TYPES }[lib.tab];
+  const setTab = t => { lib = { tab: t, query: '', type: 'all' }; render(); };
+
+  const list = h('div', { class: 'stack' });
+  const drawList = () => {
+    let nodes;
+    if (lib.tab === 'formats') {
+      const q = lib.query.trim().toLowerCase();
+      nodes = FORMATS.filter(f => !q || JSON.stringify(f).toLowerCase().includes(q)).map(formatItem);
+    } else {
+      const items = { hooks: HOOKS, ctas: CTAS, starters: STARTERS }[lib.tab];
+      const shown = filterItems(items, lib.query, lib.type);
+      nodes = shown.map(it => lib.tab === 'starters' ? starterItem(it) : libItem(it, lib.tab === 'hooks' ? 'hook' : 'cta', types));
+    }
+    list.replaceChildren(...(nodes.length ? nodes : [h('p', { class: 'muted' }, 'Nothing matches.')]));
+  };
+
+  const intro = {
+    hooks: 'Opening lines that stop the scroll. Blanks are highlighted. "Use this" starts a new script with it.',
+    formats: 'Video structures. Each beat has a tip and a rough length.',
+    ctas: 'The closing ask. One clear action with a reason.',
+    starters: 'Short posts to start a discussion in a Facebook group, WhatsApp group or channel. Fill in the blanks, then copy. On a WhatsApp channel people can only react or vote, so use the React / poll ones there.',
+  }[lib.tab];
+
+  const el = h('div', { class: 'stack' },
+    h('h2', null, 'Library'),
+    h('div', { class: 'chips' }, tabs.map(([t, label]) => h('button', { class: lib.tab === t ? 'on' : '', onclick: () => setTab(t) }, label))),
+    h('p', { class: 'muted small', style: 'margin-bottom:0' }, intro),
+    h('input', { class: 'text', placeholder: 'Search…', value: lib.query, oninput: e => { lib.query = e.target.value; drawList(); } }),
+    types ? h('div', { class: 'chips' }, [['all', 'All'], ...Object.entries(types)].map(([k, label]) =>
+      h('button', { class: lib.type === k ? 'on' : '', onclick: () => { lib.type = k; render(); } }, label))) : null,
+    list);
+  drawList();
+  return el;
+}
+
+function libItem(it, kind, types) {
+  return h('div', { class: 'card stack' },
+    h('div', { class: 'row', style: 'align-items:flex-start' },
+      h('div', { class: 'item-text', style: 'flex:1' }, withBlanks(it.text)),
+      h('span', { class: 'tag' }, types[it.type]),
+      h('button', { class: 'btn', onclick: () => { pending = { kind, text: it.text }; current = null; go('build'); } }, 'Use this')),
+    h('div', { class: 'example' }, 'e.g. ' + it.example));
+}
+
+function formatItem(f) {
+  return h('div', { class: 'card stack' },
+    h('div', { class: 'row' }, h('strong', null, f.name), h('span', { class: 'tag' }, `~${f.beats.reduce((n, b) => n + b.secs, 0)}s`),
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'btn', onclick: () => { pending = null; newScript(f); } }, 'Use this')),
+    h('div', { class: 'muted small' }, f.desc),
+    h('ol', { style: 'margin:0;padding-left:20px' }, f.beats.map(b =>
+      h('li', null, h('strong', null, b.label), h('span', { class: 'muted' }, ` · ${b.secs}s`), b.tip ? h('span', { class: 'muted small' }, ' · ' + b.tip) : null))));
+}
+
+// A discussion starter with its blanks turned into inline inputs.
+function starterItem(it) {
+  const parts = it.text.split(/(\[[^\]\n]+\])/).filter(Boolean);
+  const inputs = [];
+  const line = h('div', { class: 'item-text', style: 'line-height:1.9' }, parts.map(p => {
+    if (!/^\[[^\]\n]+\]$/.test(p)) return p;
+    const label = p.slice(1, -1);
+    const inp = h('input', { class: 'fill', placeholder: label, size: label.length + 1,
+      oninput: e => { e.target.size = Math.max(label.length, e.target.value.length) + 1; } });
+    inputs.push(inp);
+    return inp;
+  }));
+  const compose = () => { let k = 0; return parts.map(p => /^\[[^\]\n]+\]$/.test(p) ? (inputs[k++].value.trim() || p) : p).join(''); };
+  return h('div', { class: 'card stack' },
+    h('div', { class: 'row', style: 'align-items:flex-start' },
+      h('div', { style: 'flex:1' }, line),
+      h('span', { class: 'tag' }, STARTER_TYPES[it.type]),
+      h('button', { class: 'btn', onclick: async () => {
+        const text = compose(); const left = countBlanks(text);
+        const ok = await copyText(text);
+        toast(!ok ? 'Copy failed.' : left ? `Copied. ${left} blank${left === 1 ? '' : 's'} left unfilled.` : 'Copied to clipboard');
+      } }, 'Copy')),
+    h('div', { class: 'example' }, 'e.g. ' + it.example));
+}
+
+render();
+</script>
+</body>
+</html>
