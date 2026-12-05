@@ -231,7 +231,7 @@ fun BreedingNewScreen(viewModel: BreedingNewViewModel, onBack: () -> Unit, onSav
                             }
                             .padding(horizontal = 24.dp, vertical = 10.dp),
                     ) {
-                        DexPhoto(entry.photo, Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)), side = 160, emojiSize = 20.sp)
+                        DexPhoto(entry.photo, Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)), side = 160, emojiSize = 20.sp, peek = true)
                         Spacer(Modifier.width(14.dp))
                         Column {
                             Text(Dex.label(entry.number), style = Small, color = Fresh.InkSoft)
@@ -293,7 +293,7 @@ private fun ParentHalf(entry: DexEntry?, onClick: (() -> Unit)?, shape: RoundedC
             .let { if (onClick != null) it.clickable(onClick = onClick) else it },
     ) {
         if (entry != null) {
-            DexPhoto(entry.photo, Modifier.matchParentSize(), side = 480, emojiSize = 40.sp)
+            DexPhoto(entry.photo, Modifier.matchParentSize(), side = 480, emojiSize = 40.sp, peek = true)
         } else if (onClick != null) {
             Text("+", style = MaterialTheme.typography.headlineLarge, color = Fresh.InkSoft)
         } else {

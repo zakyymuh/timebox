@@ -73,7 +73,13 @@ import dev.zakyymuh.timebox.core.collection.DexForm
 import dev.zakyymuh.timebox.core.collection.DexShot
 import dev.zakyymuh.timebox.core.collection.DexSort
 import dev.zakyymuh.timebox.core.dictionary.Dictionary
+import dev.zakyymuh.timebox.core.dictionary.Species
 import dev.zakyymuh.timebox.core.dictionary.SpeciesCatalog
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontStyle
 import dev.zakyymuh.timebox.core.location.Location
 import dev.zakyymuh.timebox.core.location.Moves
 import dev.zakyymuh.timebox.ui.location.LocationFilter
@@ -385,18 +391,22 @@ fun DexDetailScreen(
     var selling by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    // The picked photos wait here while their note is asked for.
+    // The picked photos are framed square, then wait here while their note is asked for.
     var picked by remember { mutableStateOf<List<Uri>?>(null) }
+    var framed by remember { mutableStateOf<List<Pair<Uri, android.graphics.RectF?>>?>(null) }
     var editing by remember { mutableStateOf<DexShot?>(null) }
     var deleting by remember { mutableStateOf<DexShot?>(null) }
     val pick = rememberPhotosPicker { uris -> picked = uris }
     picked?.let { uris ->
+        FrameDialog(uris, onDone = { picked = null; framed = it }, onCancel = { picked = null })
+    }
+    framed?.let { uris ->
         PhotoNoteDialog(
             title = if (uris.size > 1) "Add a note · ${uris.size} photos" else "Add a note",
             hint = if (uris.size > 1) "It goes on every one; tap a photo later to change its own." else null,
             confirm = if (uris.size > 1) "Save ${uris.size} photos" else "Save photo",
             onSave = { note ->
-                picked = null
+                framed = null
                 viewModel.addPhotos(uris, note) { failed ->
                     if (failed > 0) {
                         val text = if (failed == uris.size) "Couldn't read that photo" else "Couldn't read $failed of the photos"
@@ -404,7 +414,7 @@ fun DexDetailScreen(
                     }
                 }
             },
-            onDismiss = { picked = null },
+            onDismiss = { framed = null },
         )
     }
     editing?.let { shot ->
@@ -744,7 +754,11 @@ fun DexDetailScreen(
     }
 }
 
-/** Add or edit: photo, name, kind, the day you got it, and notes. A delete goes [onDeleted]: back to the list. */
+/**
+ * Add or edit: photo, name, species and genus, the day you got it, and notes. A new plant
+ * starts on its photo, like a new post, then goes on to the rest with the photo small at the
+ * top. A delete goes [onDeleted]: back to the list.
+ */
 @Composable
 fun DexEditScreen(viewModel: DexEditViewModel, onDone: () -> Unit, onDeleted: () -> Unit) {
     val form by viewModel.form.collectAsStateWithLifecycle()
@@ -753,11 +767,55 @@ fun DexEditScreen(viewModel: DexEditViewModel, onDone: () -> Unit, onDeleted: ()
     val acquired by viewModel.acquired.collectAsStateWithLifecycle()
     val loaded by viewModel.loaded.collectAsStateWithLifecycle()
     val location by viewModel.location.collectAsStateWithLifecycle()
+    val genus by viewModel.genus.collectAsStateWithLifecycle()
+    val species by viewModel.species.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    val pick = rememberPhotoPicker { uri ->
-        viewModel.changePhoto(uri) { ok ->
-            if (!ok) Toast.makeText(context, "Couldn't read that photo", Toast.LENGTH_SHORT).show()
+    val unreadable: (Boolean) -> Unit = { ok ->
+        if (!ok) Toast.makeText(context, "Couldn't read that photo", Toast.LENGTH_SHORT).show()
+    }
+
+    // A new plant of your own starts on the photo step.
+    val photoFirst = viewModel.isNew && owned
+    var onPhotoStep by rememberSaveable { mutableStateOf(photoFirst) }
+    var chosen by rememberSaveable { mutableStateOf<Uri?>(null) }
+    val frame = remember { FrameState() }
+    if (photoFirst && onPhotoStep) {
+        PhotoStep(
+            chosen = chosen,
+            onChoose = { chosen = it },
+            frame = frame,
+            onClose = onDone,
+            onSkip = { onPhotoStep = false },
+            onNext = { uri ->
+                viewModel.changePhoto(uri, frame.square(), unreadable)
+                onPhotoStep = false
+            },
+        )
+        return
+    }
+    BackHandler(enabled = photoFirst) { onPhotoStep = true }
+
+    // Elsewhere a picked photo is framed square first.
+    var framing by remember { mutableStateOf<Uri?>(null) }
+    val pick = rememberPhotoPicker { uri -> framing = uri }
+    framing?.let { uri ->
+        FrameDialog(
+            listOf(uri),
+            onDone = { framed ->
+                framing = null
+                framed.firstOrNull()?.let { (u, square) -> viewModel.changePhoto(u, square, unreadable) }
+            },
+            onCancel = { framing = null },
+        )
+    }
+
+    val speciesFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(photoFirst) {
+        if (photoFirst) {
+            runCatching { speciesFocus.requestFocus() }
+            keyboard?.show()
         }
     }
 
@@ -771,62 +829,58 @@ fun DexEditScreen(viewModel: DexEditViewModel, onDone: () -> Unit, onDeleted: ()
                     owned -> "New plant"
                     else -> "New wish"
                 },
-                onBack = onDone,
+                onBack = if (photoFirst) { { onPhotoStep = true } } else onDone,
+                actions = {
+                    if (photoFirst) {
+                        TextButton(onClick = { viewModel.save(onDone) }, enabled = form.isValid) {
+                            Text("Save", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = if (form.isValid) Fresh.GreenDeep else Fresh.InkSoft)
+                        }
+                    }
+                },
             )
             if (!loaded) return@Column
 
-            Box(
-                Modifier.fillMaxWidth().aspectRatio(1.6f).clip(RoundedCornerShape(24.dp)).clickable(onClick = pick),
-                contentAlignment = Alignment.Center,
-            ) {
-                DexPhoto(photo, Modifier.matchParentSize(), wished = !owned, side = 1080, emojiSize = 56.sp)
-                if (photo == null) {
-                    Pill(
-                        "📷  Add a photo",
-                        color = Fresh.Page,
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
-                    )
+            if (photoFirst) {
+                // The photo small at the top left, the species beside it, like a post's caption.
+                Row(verticalAlignment = Alignment.Top) {
+                    Box(
+                        Modifier.size(92.dp).clip(RoundedCornerShape(16.dp)).clickable { onPhotoStep = true },
+                    ) {
+                        DexPhoto(photo, Modifier.matchParentSize(), side = 480, emojiSize = 32.sp, peek = true)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        SpeciesBox(species, viewModel::setSpecies, Modifier.focusRequester(speciesFocus))
+                    }
                 }
-            }
-            Spacer(Modifier.height(16.dp))
-
-            TextField(
-                value = form.name,
-                onValueChange = { viewModel.update(form.copy(name = it.take(DexForm.MAX_NAME))) },
-                placeholder = { Text("Name", color = Fresh.InkSoft) },
-                singleLine = true,
-                shape = RoundedCornerShape(20.dp),
-                colors = softFieldColors(),
-                textStyle = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(10.dp))
-            TextField(
-                value = form.species,
-                onValueChange = { viewModel.update(form.copy(species = it.take(DexForm.MAX_SPECIES))) },
-                placeholder = { Text("Kind, e.g. Astrophytum asterias (optional)", color = Fresh.InkSoft) },
-                singleLine = true,
-                shape = RoundedCornerShape(20.dp),
-                colors = softFieldColors(),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            // The species papacti knows, as you type; anything else can still be typed in full.
-            val known = SpeciesCatalog.find(form.species)?.name
-            val suggestions = SpeciesCatalog.suggestions(form.species).filter { it.name != known || known != form.species.trim() }
-            if (suggestions.isNotEmpty() && form.species.trim() != known) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()),
+                NameSuggestions(species, genus, form.species, viewModel::pickSpecies)
+                Spacer(Modifier.height(12.dp))
+                GenusBox(genus, viewModel::setGenus)
+                FullName(form.species)
+                Spacer(Modifier.height(14.dp))
+                NameField(form.name) { viewModel.update(form.copy(name = it)) }
+            } else {
+                Box(
+                    Modifier.fillMaxWidth().aspectRatio(1.6f).clip(RoundedCornerShape(24.dp)).clickable(onClick = pick),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    suggestions.forEach { s ->
+                    DexPhoto(photo, Modifier.matchParentSize(), wished = !owned, side = 1080, emojiSize = 56.sp, peek = true)
+                    if (photo == null) {
                         Pill(
-                            s.name,
-                            color = Fresh.Pastel,
-                            textColor = Fresh.GreenDeep,
-                            modifier = Modifier.clickable { viewModel.update(form.copy(species = s.name)) },
+                            "📷  Add a photo",
+                            color = Fresh.Page,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
                         )
                     }
                 }
+                Spacer(Modifier.height(16.dp))
+                NameField(form.name) { viewModel.update(form.copy(name = it)) }
+                Spacer(Modifier.height(14.dp))
+                SpeciesBox(species, viewModel::setSpecies)
+                NameSuggestions(species, genus, form.species, viewModel::pickSpecies)
+                Spacer(Modifier.height(12.dp))
+                GenusBox(genus, viewModel::setGenus)
+                FullName(form.species)
             }
             if (owned) {
                 Spacer(Modifier.height(10.dp))
@@ -894,6 +948,96 @@ fun DexEditScreen(viewModel: DexEditViewModel, onDone: () -> Unit, onDeleted: ()
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
     }
+}
+
+@Composable
+private fun NameField(name: String, onChange: (String) -> Unit) {
+    TextField(
+        value = name,
+        onValueChange = { onChange(it.take(DexForm.MAX_NAME)) },
+        placeholder = { Text("Name", color = Fresh.InkSoft) },
+        singleLine = true,
+        shape = RoundedCornerShape(20.dp),
+        colors = softFieldColors(),
+        textStyle = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** A labelled box with its hint always showing underneath, so it's clear what goes where. */
+@Composable
+private fun LabelledBox(label: String, value: String, example: String, hint: String, onChange: (String) -> Unit, modifier: Modifier) {
+    Text(label, style = Label, color = Fresh.InkSoft, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+    TextField(
+        value = value,
+        onValueChange = onChange,
+        placeholder = { Text(example, color = Fresh.InkSoft, fontStyle = FontStyle.Italic) },
+        singleLine = true,
+        shape = RoundedCornerShape(20.dp),
+        colors = softFieldColors(),
+        textStyle = LocalTextStyle.current.copy(fontStyle = FontStyle.Italic),
+        modifier = modifier.fillMaxWidth(),
+    )
+    Text(hint, style = Small, color = Fresh.InkSoft, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
+}
+
+/** The species: the second word of the name, which says which plant in its genus. */
+@Composable
+private fun SpeciesBox(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    LabelledBox(
+        label = "Species",
+        value = value,
+        example = "e.g. asterias",
+        hint = "Which plant it is. Written second, in lower case.",
+        onChange = onChange,
+        modifier = modifier,
+    )
+}
+
+/** The genus: the first word of the name, the group the plant belongs to. */
+@Composable
+private fun GenusBox(value: String, onChange: (String) -> Unit) {
+    LabelledBox(
+        label = "Genus",
+        value = value,
+        example = "e.g. Astrophytum",
+        hint = "Its group. Written first, with a capital.",
+        onChange = onChange,
+        modifier = Modifier,
+    )
+}
+
+/** The species papacti knows that fit both boxes; tapping one fills both. Anything else can still be typed. */
+@Composable
+private fun NameSuggestions(species: String, genus: String, full: String, onPick: (Species) -> Unit) {
+    val suggestions = SpeciesCatalog.suggestions(species, genus)
+    if (suggestions.isEmpty() || suggestions.any { SpeciesCatalog.normalize(it.name) == SpeciesCatalog.normalize(full) }) return
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()),
+    ) {
+        suggestions.forEach { s ->
+            Pill(
+                s.name,
+                color = Fresh.Pastel,
+                textColor = Fresh.GreenDeep,
+                modifier = Modifier.clickable { onPick(s) },
+            )
+        }
+    }
+}
+
+/** The whole name as it is written and saved, genus first. */
+@Composable
+private fun FullName(full: String) {
+    if (full.isBlank()) return
+    Text(
+        "→ $full",
+        style = MaterialTheme.typography.titleMedium,
+        fontStyle = FontStyle.Italic,
+        color = Fresh.GreenDeep,
+        modifier = Modifier.padding(start = 4.dp, top = 10.dp),
+    )
 }
 
 /**

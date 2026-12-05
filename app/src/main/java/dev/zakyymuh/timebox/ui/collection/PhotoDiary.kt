@@ -97,7 +97,7 @@ fun PhotoDiary(
                         Modifier.fillMaxWidth().aspectRatio(1f).clip(PhotoShape)
                             .then(if (onEditNote != null) Modifier.clickable { onEditNote(shot) } else Modifier),
                     ) {
-                        DexPhoto(shot.file, Modifier.matchParentSize().pinchToZoom(), wished = wished, side = 1080, emojiSize = 72.sp)
+                        DexPhoto(shot.file, Modifier.matchParentSize().pinchToZoom(), wished = wished, side = 1080, emojiSize = 72.sp, peek = true)
                         if (shots.size > 1 && shot.file == cover) {
                             Pill(
                                 "★ Default",

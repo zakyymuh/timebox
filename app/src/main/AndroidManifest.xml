@@ -15,6 +15,17 @@
       Today's list and its widget moved to the Habits app; the service log to Motor.
     -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!--
+      Read-only access to the phone's photos, asked for once on a new plant's photo step, so
+      its recent photos can show in a grid like a new post's. Without it, that step offers
+      the camera and the system photo picker, which need no permission.
+    -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application

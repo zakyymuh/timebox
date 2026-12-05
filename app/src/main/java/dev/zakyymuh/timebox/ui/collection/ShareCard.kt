@@ -147,13 +147,22 @@ object ShareCard {
             canvas.drawText("🪴", box.centerX(), box.centerY() + box.width() * 0.09f, text(box.width() * 0.26f, INK))
             return
         }
-        val scale = maxOf(box.width() / photo.width, box.height() / photo.height)
+        // A square photo was framed as it should be seen: shown whole, on pastel, never cut again.
+        val square = kotlin.math.abs(photo.width - photo.height) <= maxOf(photo.width, photo.height) / 50
+        val target = if (square && kotlin.math.abs(box.width() - box.height()) > 1f) {
+            canvas.drawRoundRect(box, RADIUS, RADIUS, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PASTEL })
+            val side = minOf(box.width(), box.height())
+            RectF(box.centerX() - side / 2, box.centerY() - side / 2, box.centerX() + side / 2, box.centerY() + side / 2)
+        } else {
+            box
+        }
+        val scale = maxOf(target.width() / photo.width, target.height() / photo.height)
         val matrix = Matrix().apply {
             postScale(scale, scale)
-            postTranslate(box.left + (box.width() - photo.width * scale) / 2, box.top + (box.height() - photo.height * scale) / 2)
+            postTranslate(target.left + (target.width() - photo.width * scale) / 2, target.top + (target.height() - photo.height * scale) / 2)
         }
         paint.shader = BitmapShader(photo, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(matrix) }
-        canvas.drawRoundRect(box, RADIUS, RADIUS, paint)
+        canvas.drawRoundRect(target, RADIUS, RADIUS, paint)
     }
 
     /**

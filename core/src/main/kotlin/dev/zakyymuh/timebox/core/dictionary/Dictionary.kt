@@ -89,6 +89,22 @@ object SpeciesCatalog {
         if (q.isBlank()) return emptyList()
         return all.filter { normalize(it.name).contains(q) || it.aliases.any { a -> a.contains(q) } }.take(MAX_SUGGESTIONS)
     }
+
+    /**
+     * For the Species and Genus boxes: what fits both. With only a genus, the species papacti
+     * knows in it; a species typed with its genus still finds it. Those whose species starts
+     * with what was typed come first.
+     */
+    fun suggestions(species: String, genus: String): List<Species> {
+        val s = normalize(species)
+        val g = normalize(genus)
+        if (s.isBlank() && g.isBlank()) return emptyList()
+        return all
+            .filter { g.isBlank() || it.genus.lowercase().startsWith(g) }
+            .filter { if (s.isBlank()) !it.genusLevel else normalize(it.name).contains(s) || it.aliases.any { a -> a.contains(s) } }
+            .sortedBy { if (s.isNotBlank() && normalize(SpeciesName.split(it.name).species).startsWith(s)) 0 else 1 }
+            .take(MAX_SUGGESTIONS)
+    }
 }
 
 /**

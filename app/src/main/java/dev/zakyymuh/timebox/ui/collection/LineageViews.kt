@@ -84,7 +84,7 @@ fun PlantList(title: String, plants: List<DexEntry>, onOpenPlant: (Long) -> Unit
             plants.forEach { p ->
                 SoftCard(corner = 20.dp, onClick = { onOpenPlant(p.id) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        DexPhoto(p.photo, Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)), side = 160, emojiSize = 20.sp)
+                        DexPhoto(p.photo, Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)), side = 160, emojiSize = 20.sp, peek = true)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(p.name, style = MaterialTheme.typography.titleMedium, color = Fresh.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
