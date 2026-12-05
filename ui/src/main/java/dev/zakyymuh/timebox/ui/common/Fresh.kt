@@ -89,15 +89,17 @@ fun Pill(text: String, modifier: Modifier = Modifier, color: Color = Fresh.Page,
     )
 }
 
-/** A round back button, a bold title, and [actions] on the right. */
+/** A round back button (none without [onBack]), a bold title, and [actions] on the right. */
 @Composable
-fun TopBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
+fun TopBar(title: String, onBack: (() -> Unit)?, actions: @Composable RowScope.() -> Unit = {}) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RoundButton("‹", onClick = onBack, description = "Back")
-        Spacer(Modifier.width(14.dp))
+        if (onBack != null) {
+            RoundButton("‹", onClick = onBack, description = "Back")
+            Spacer(Modifier.width(14.dp))
+        }
         Text(
             text = title,
             style = MaterialTheme.typography.headlineMedium,

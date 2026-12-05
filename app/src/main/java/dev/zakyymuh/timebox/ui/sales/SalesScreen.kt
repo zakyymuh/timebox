@@ -63,7 +63,7 @@ private val soldFormat = DateTimeFormatter.ofPattern("d MMM yyyy")
  * changes or deletes the sale.
  */
 @Composable
-fun SalesScreen(viewModel: SalesViewModel, onBack: () -> Unit, onOpenPlant: (Long) -> Unit) {
+fun SalesScreen(viewModel: SalesViewModel, onBack: (() -> Unit)?, onOpenPlant: (Long) -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val pager = rememberPagerState { 2 }
     val scope = rememberCoroutineScope()
@@ -99,7 +99,8 @@ fun SalesScreen(viewModel: SalesViewModel, onBack: () -> Unit, onOpenPlant: (Lon
                 Choice("Sold · ${s.sold.size}", selected = pager.currentPage == 1) { scope.launch { pager.animateScrollToPage(1) } }
             }
             Spacer(Modifier.height(16.dp))
-            HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.Top) { page ->
+            // Tabs change by tapping: a swipe moves between the app's pages.
+            HorizontalPager(state = pager, userScrollEnabled = false, modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.Top) { page ->
                 Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
                     if (page == 0) {
                         if (s.forSale.isEmpty()) {
@@ -109,7 +110,7 @@ fun SalesScreen(viewModel: SalesViewModel, onBack: () -> Unit, onOpenPlant: (Lon
                                 columns = GridCells.Fixed(2),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                                contentPadding = PaddingValues(bottom = 32.dp),
+                                contentPadding = PaddingValues(bottom = dev.zakyymuh.timebox.ui.pages.PillBarClearance),
                             ) {
                                 items(s.forSale, key = { it.id }) { plant ->
                                     ForSaleCard(plant, onOpen = { onOpenPlant(plant.id) }) {
@@ -124,7 +125,7 @@ fun SalesScreen(viewModel: SalesViewModel, onBack: () -> Unit, onOpenPlant: (Lon
                         if (s.sold.isEmpty()) {
                             Hint("Nothing sold yet.")
                         } else {
-                            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 32.dp)) {
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = dev.zakyymuh.timebox.ui.pages.PillBarClearance)) {
                                 items(s.sold, key = { it.id }) { sale ->
                                     SaleRow(sale, onOpen = { sale.dexId?.let(onOpenPlant) }, onLongPress = { editing = sale })
                                 }

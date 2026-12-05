@@ -233,6 +233,11 @@ class DexEditViewModel(
 
     private fun joined() = SpeciesName.join(_genus.value, _species.value)
 
+    /** A new entry can still switch between the collection and the wishlist before Save. */
+    fun setOwned(owned: Boolean) {
+        if (isNew) _owned.value = owned
+    }
+
     fun setAcquired(date: LocalDate) {
         _acquired.value = date
     }
@@ -285,6 +290,14 @@ class DexEditViewModel(
 
     companion object {
         const val MAX_GENUS = 30
+    }
+
+    /** Dropped without saving (✕ on the Register page): its photo belongs to nothing. */
+    fun discard() {
+        if (isNew && !saved) {
+            _photo.value?.let(photos::delete)
+            _photo.value = null
+        }
     }
 
     override fun onCleared() {

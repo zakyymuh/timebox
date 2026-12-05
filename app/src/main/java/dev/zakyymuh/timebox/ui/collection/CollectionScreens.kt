@@ -59,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -124,14 +125,24 @@ internal fun shareSubtitle(e: DexEntry): String =
 @Composable
 fun CollectionScreen(
     viewModel: CollectionViewModel,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     onOpen: (Long) -> Unit,
-    onAdd: (owned: Boolean) -> Unit,
     onDictionary: () -> Unit,
+    /** Told when picking plants starts and stops, so the page bar can step aside. */
+    onSelecting: (Boolean) -> Unit = {},
+    /** A tab to show (0 collection, 1 wishlist), e.g. after registering; [onTabShown] once it is. */
+    requestTab: Int? = null,
+    onTabShown: () -> Unit = {},
 ) {
     val all by viewModel.lists.collectAsStateWithLifecycle()
-    // Page 0 is the collection, page 1 the wishlist; swipe or tap a tab to move.
+    // Page 0 is the collection, page 1 the wishlist; tap a tab to move (a swipe changes app page).
     val pager = rememberPagerState { 2 }
+    LaunchedEffect(requestTab) {
+        if (requestTab != null) {
+            pager.scrollToPage(requestTab)
+            onTabShown()
+        }
+    }
     val wishlist = pager.currentPage == 1
     val scope = rememberCoroutineScope()
     var sort by rememberSaveable { mutableStateOf(DexSort.Date) }
@@ -143,6 +154,7 @@ fun CollectionScreen(
     val selecting = picked.isNotEmpty()
     val context = LocalContext.current
     BackHandler(enabled = selecting) { picked = emptyList() }
+    LaunchedEffect(selecting) { onSelecting(selecting) }
 
     if (moving && selecting) {
         val at = all?.grid?.filter { it.id in picked }?.mapNotNull { it.location }.orEmpty()
@@ -167,13 +179,8 @@ fun CollectionScreen(
         )
     }
 
-    Scaffold(
-        containerColor = Fresh.Page,
-        floatingActionButtonPosition = FabPosition.Center,
-        floatingActionButton = {
-            if (!selecting) AddButton(if (wishlist) "Add a wish" else "Add a plant") { onAdd(!wishlist) }
-        },
-    ) { insets ->
+    // New plants and wishes are registered on the page left of Home.
+    Scaffold(containerColor = Fresh.Page) { insets ->
         Column(Modifier.padding(insets).fillMaxSize()) {
             Column(Modifier.padding(horizontal = 20.dp)) {
                 if (selecting) {
@@ -210,7 +217,7 @@ fun CollectionScreen(
             // While picking, the pages stay put: only collection plants move.
             HorizontalPager(
                 state = pager,
-                userScrollEnabled = !selecting,
+                userScrollEnabled = false,
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.Top,
             ) { page ->
@@ -264,7 +271,7 @@ private fun DexGrid(
                 columns = GridCells.Fixed(2),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = AddButtonClearance),
+                contentPadding = PaddingValues(bottom = dev.zakyymuh.timebox.ui.pages.PillBarClearance),
             ) {
                 items(shown, key = { it.id }) { entry ->
                     DexCard(
@@ -760,7 +767,19 @@ fun DexDetailScreen(
  * top. A delete goes [onDeleted]: back to the list.
  */
 @Composable
-fun DexEditScreen(viewModel: DexEditViewModel, onDone: () -> Unit, onDeleted: () -> Unit) {
+fun DexEditScreen(
+    viewModel: DexEditViewModel,
+    onDone: () -> Unit,
+    onDeleted: () -> Unit,
+    /**
+     * The Register page: a Collection | Wish switch, [onSaved] after Save (with whether it was
+     * a plant of your own) and [onDone] for ✕, which drops what was started.
+     */
+    register: Boolean = false,
+    onSaved: ((owned: Boolean) -> Unit)? = null,
+    /** False while the Register page is off screen: it asks for nothing then. */
+    active: Boolean = true,
+) {
     val form by viewModel.form.collectAsStateWithLifecycle()
     val owned by viewModel.owned.collectAsStateWithLifecycle()
     val photo by viewModel.photo.collectAsStateWithLifecycle()
@@ -775,13 +794,17 @@ fun DexEditScreen(viewModel: DexEditViewModel, onDone: () -> Unit, onDeleted: ()
         if (!ok) Toast.makeText(context, "Couldn't read that photo", Toast.LENGTH_SHORT).show()
     }
 
-    // A new plant of your own starts on the photo step.
-    val photoFirst = viewModel.isNew && owned
+    // Something new starts on the photo step, like a new post.
+    val photoFirst = viewModel.isNew
     var onPhotoStep by rememberSaveable { mutableStateOf(photoFirst) }
     var chosen by rememberSaveable { mutableStateOf<Uri?>(null) }
     val frame = remember { FrameState() }
+    val save = { viewModel.save { onSaved?.invoke(owned) ?: onDone() } }
     if (photoFirst && onPhotoStep) {
         PhotoStep(
+            title = if (owned) "New plant" else "New wish",
+            active = active,
+            kindSwitch = if (register) { { KindSwitch(owned, viewModel::setOwned) } } else null,
             chosen = chosen,
             onChoose = { chosen = it },
             frame = frame,
@@ -832,13 +855,16 @@ fun DexEditScreen(viewModel: DexEditViewModel, onDone: () -> Unit, onDeleted: ()
                 onBack = if (photoFirst) { { onPhotoStep = true } } else onDone,
                 actions = {
                     if (photoFirst) {
-                        TextButton(onClick = { viewModel.save(onDone) }, enabled = form.isValid) {
+                        TextButton(onClick = save, enabled = form.isValid) {
                             Text("Save", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = if (form.isValid) Fresh.GreenDeep else Fresh.InkSoft)
                         }
                     }
                 },
             )
             if (!loaded) return@Column
+            if (register) {
+                KindSwitch(owned, viewModel::setOwned, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 14.dp))
+            }
 
             if (photoFirst) {
                 // The photo small at the top left, the species beside it, like a post's caption.
@@ -846,7 +872,7 @@ fun DexEditScreen(viewModel: DexEditViewModel, onDone: () -> Unit, onDeleted: ()
                     Box(
                         Modifier.size(92.dp).clip(RoundedCornerShape(16.dp)).clickable { onPhotoStep = true },
                     ) {
-                        DexPhoto(photo, Modifier.matchParentSize(), side = 480, emojiSize = 32.sp, peek = true)
+                        DexPhoto(photo, Modifier.matchParentSize(), wished = !owned, side = 480, emojiSize = 32.sp, peek = true)
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
@@ -915,7 +941,7 @@ fun DexEditScreen(viewModel: DexEditViewModel, onDone: () -> Unit, onDeleted: ()
 
             Spacer(Modifier.height(28.dp))
             Button(
-                onClick = { viewModel.save(onDone) },
+                onClick = save,
                 enabled = form.isValid,
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
@@ -947,6 +973,32 @@ fun DexEditScreen(viewModel: DexEditViewModel, onDone: () -> Unit, onDeleted: ()
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/** Collection | Wish: what the Register page is adding. A floating rounded pill. */
+@Composable
+internal fun KindSwitch(owned: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .shadow(8.dp, CircleShape)
+            .clip(CircleShape)
+            .background(Fresh.Page)
+            .padding(4.dp),
+    ) {
+        listOf(true to "Collection", false to "Wish").forEach { (mine, label) ->
+            val on = owned == mine
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (on) Fresh.Page else Fresh.Ink,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (on) Fresh.Ink else Color.Transparent)
+                    .clickable { onChange(mine) }
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+            )
+        }
     }
 }
 
