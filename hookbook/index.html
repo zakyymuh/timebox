@@ -284,10 +284,28 @@ const CTAS = [
 ].map(([type, text, example], i) => ({ id: 'c' + i, type, text, example }));
 
 const STARTER_TYPES = {
+  milestone: 'My plant / milestone', identify: 'Ask the group / ID', newarrival: 'New arrival',
   question: 'Question', thisorthat: 'This or that', hottake: 'Hot take', showyours: 'Show yours',
   decide: 'Help me decide', fill: 'Fill in the blank', confession: 'Confession', challenge: 'Challenge', react: 'React / poll',
 };
+// Optional 4th field: a photo idea. Group posts live or die on the picture.
 const STARTERS = [
+  // Patterns seen in real group posts (photo of your own plant + one line).
+  ['milestone', 'My [age] [thing] [emoji] How\'s your [thing] doing?', 'My 8-year-old jade 🪴 How\'s your jade doing, guys?', 'The whole plant in frame, in good light.'],
+  ['milestone', 'Got this when it was [small size], [time] ago. Now it\'s [big size]. [emoji]', 'Got this jade when it was 4 inches, 8 years ago. Now it\'s over 4 feet. ❤️', 'Then and now side by side, if you have the old photo.'],
+  ['milestone', '[Time] from [start] to [payoff]! My [thing] is finally [result].', '3+ years from seed to bloom! My Rubra is finally flowering.', 'Close-up of the flower or result.'],
+  ['milestone', 'Omg… am I seeing [good sign]? I didn\'t think it would [happen].', 'Omg… am I seeing buds? I moved it to a warmer state and didn\'t think it would flower.', 'Zoom in on the thing you\'re excited about.'],
+  ['milestone', 'My [things] look so much better when [condition]! [emoji]', 'My cacti look so much more colorful when they get plenty of sun! ☀️🌵', 'Show the colour or the difference.'],
+  ['milestone', 'How I keep my [things] in [season]: [specific setup].', 'My aeoniums rest in summer, so they sit outside under 70% shade mesh, and 50% in winter.', 'Wide shot of the setup.'],
+  ['identify', 'Does anyone know what this [thing] is called?', 'Does anyone know what this succulent is called?', 'One close-up of a leaf and one of the whole plant.'],
+  ['identify', 'Is this a [guess] or not? [Extra detail].', 'Is this a trailing senecio or not? All the photos are from the same plant.', 'Several angles of the same plant.'],
+  ['identify', '[Thing] is a [category], right?', 'Aloe vera is a succulent, right?', 'Optional: a photo of yours.'],
+  ['identify', 'New here, long-time [hobby]. First time seeing this on my [thing]. Is it [suspected problem]? Any tips?', 'New here, long-time grower. First time seeing this on my fuzzy succulent. Is it mold? Any tips?', 'Sharp close-up of the problem spot.'],
+  ['newarrival', 'Just picked up this [thing] from [place]. Should I [action] now or wait until [time]?', 'Just picked up these two from the garden center. Should I repot now or wait until spring?', 'The new plant still in its shop pot.'],
+  ['newarrival', 'Hello all! Just got this [thing]. Any tips for a first-timer?', 'Hello all! Just got this string of pearls. Any tips for a first-timer?', 'The plant where it will live.'],
+  ['newarrival', 'Look what I just found hiding in [place]! [emoji]', 'Look what I just found hiding at the back of the nursery! 😍', 'The find, ideally with where you found it.'],
+
+  ['question', 'What [thing] reminds you of your childhood?', 'What plant reminds you of your childhood?'],
   ['question', 'What\'s one [topic] tip you wish you knew sooner?', 'What\'s one plant tip you wish you knew sooner?'],
   ['question', 'What\'s the [thing] you\'re most proud of right now? Tell us why.', 'What\'s the plant you\'re most proud of right now? Tell us why.'],
   ['question', 'Beginners: what\'s the one thing about [topic] that still confuses you?', 'Beginners: what\'s the one thing about watering that still confuses you?'],
@@ -335,7 +353,18 @@ const STARTERS = [
   ['react', 'Rate [thing] with an emoji: 🔥 love it, 😐 meh, 👎 not for me.', 'Rate this variegated monstera with an emoji: 🔥 love it, 😐 meh, 👎 not for me.'],
   ['react', 'What should I post about next? 1️⃣ [topic] 2️⃣ [topic] 3️⃣ [topic]', 'What should I post about next? 1️⃣ repotting 2️⃣ pests 3️⃣ propagation'],
   ['react', 'Good morning! Drop a [emoji] if you [daily habit] today.', 'Good morning! Drop a 🌱 if you watered something today.'],
-].map(([type, text, example], i) => ({ id: 's' + i, type, text, example }));
+].map(([type, text, example, photo], i) => ({ id: 's' + i, type, text, example, photo }));
+
+// What makes a group post take off. Distilled from real succulent-group posts.
+const STARTER_TIPS = [
+  ['Lead with a photo of your own plant.', 'Most posts that get replies are "my plant" plus one line.'],
+  ['Use specific numbers.', '"8 years", "4 inches → 4 feet", "3+ years from seed to bloom" make it a story.'],
+  ['Ask for help.', 'ID questions and "repot now or wait?" let members be the expert, and everyone has an answer.'],
+  ['Leave room to be corrected.', '"…is a succulent, right?" or "is this X or not?" Easy to answer, even for beginners.'],
+  ['Show emotion.', '"Omg", ❤️, 😍. Excitement is contagious.'],
+  ['Turn it back to them.', '"How\'s yours doing?" turns a brag into a thread.'],
+  ['Keep it casual and short.', '"Hello all" or "New here" is fine and gets you welcomed.'],
+];
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -771,13 +800,17 @@ function renderLibrary() {
     hooks: 'Opening lines that stop the scroll. Blanks are highlighted. "Use this" starts a new script with it.',
     formats: 'Video structures. Each beat has a tip and a rough length.',
     ctas: 'The closing ask. One clear action with a reason.',
-    starters: 'Short posts to start a discussion in a Facebook group, WhatsApp group or channel. Fill in the blanks, then copy. On a WhatsApp channel people can only react or vote, so use the React / poll ones there.',
+    starters: 'Short posts to start a discussion in a Facebook group, WhatsApp group or channel. Fill in the blanks, then copy, and post it with a photo of your own plant. On a WhatsApp channel people can only react or vote, so use the React / poll ones there.',
   }[lib.tab];
 
   const el = h('div', { class: 'stack' },
     h('h2', null, 'Library'),
     h('div', { class: 'chips' }, tabs.map(([t, label]) => h('button', { class: lib.tab === t ? 'on' : '', onclick: () => setTab(t) }, label))),
     h('p', { class: 'muted small', style: 'margin-bottom:0' }, intro),
+    lib.tab === 'starters' ? h('details', { class: 'card', open: true },
+      h('summary', { style: 'cursor:pointer;font-weight:600' }, 'What gets a group talking'),
+      h('ul', { style: 'margin:8px 0 0;padding-left:20px' }, STARTER_TIPS.map(([head, body]) =>
+        h('li', null, h('strong', null, head), ' ', h('span', { class: 'muted' }, body))))) : null,
     h('input', { class: 'text', placeholder: 'Search…', value: lib.query, oninput: e => { lib.query = e.target.value; drawList(); } }),
     types ? h('div', { class: 'chips' }, [['all', 'All'], ...Object.entries(types)].map(([k, label]) =>
       h('button', { class: lib.type === k ? 'on' : '', onclick: () => { lib.type = k; render(); } }, label))) : null,
@@ -827,7 +860,8 @@ function starterItem(it) {
         const ok = await copyText(text);
         toast(!ok ? 'Copy failed.' : left ? `Copied. ${left} blank${left === 1 ? '' : 's'} left unfilled.` : 'Copied to clipboard');
       } }, 'Copy')),
-    h('div', { class: 'example' }, 'e.g. ' + it.example));
+    h('div', { class: 'example' }, 'e.g. ' + it.example),
+    it.photo ? h('div', { class: 'muted small' }, '📷 ' + it.photo) : null);
 }
 
 render();
