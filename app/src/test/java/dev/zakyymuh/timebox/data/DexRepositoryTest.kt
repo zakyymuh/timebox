@@ -234,4 +234,26 @@ class DexRepositoryTest {
         repo.addPhoto(id, "c.jpg", "")
         assertEquals("c.jpg", repo.entry(id)!!.photo) // no longer pinned
     }
+
+    @Test
+    fun `a plant that died leaves the collection and the shelf, keeps its row, and can come back`() = runTest {
+        val id = repo.add(DexForm("Kikko"), owned = true, photo = null)
+        db.dexDao().update(db.dexDao().entry(id)!!.copy(forSale = true, forSaleSince = today))
+        repo.markDied(id, today.plusDays(3), "  root rot  ")
+        val died = repo.entry(id)!!
+        assertEquals(today, died.diedOn)
+        assertEquals("root rot", died.diedNote)
+        assertEquals(false, died.inCollection)
+        assertEquals(false, died.forSale)
+
+        repo.undoDied(id)
+        assertEquals(true, repo.entry(id)!!.inCollection)
+    }
+
+    @Test
+    fun `a wish can't die`() = runTest {
+        val wish = repo.add(DexForm("Variegata"), owned = false, photo = null)
+        repo.markDied(wish, today, "")
+        assertEquals(null, repo.entry(wish)!!.diedOn)
+    }
 }

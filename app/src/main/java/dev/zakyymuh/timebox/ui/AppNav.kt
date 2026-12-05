@@ -110,14 +110,6 @@ fun AppNav(start: String?) {
                     }
                 },
             )
-            val soilVm: SoilStatusViewModel = viewModel(
-                factory = viewModelFactory { initializer { SoilStatusViewModel(ServiceLocator.soilRepository(context)) } },
-            )
-            val soil by soilVm.status.collectAsStateWithLifecycle()
-            val breedingVm: BreedingListViewModel = viewModel(
-                factory = viewModelFactory { initializer { BreedingListViewModel(ServiceLocator.breedingRepository(context)) } },
-            )
-            val crosses by breedingVm.crosses.collectAsStateWithLifecycle()
             val collectionVm: CollectionViewModel = viewModel(
                 factory = viewModelFactory { initializer { CollectionViewModel(ServiceLocator.dexRepository(context)) } },
             )
@@ -159,15 +151,14 @@ fun AppNav(start: String?) {
                 home = {
                     DashboardScreen(
                         viewModel = vm,
-                        soil = soil,
                         onOpenSoil = { entry.ifResumed { nav.go(Destinations.SOIL) } },
                         onOpenLight = { entry.ifResumed { nav.go(Destinations.LIGHT) } },
-                        crosses = crosses,
                         onOpenBreeding = { entry.ifResumed { nav.go(Destinations.BREEDING) } },
                         onOpenPlants = { entry.ifResumed { nav.go(Destinations.PLANTS) } },
-                        onOpenCollection = { scope.launch { pages.show(Page.COLLECTION) } },
                         onOpenHistory = { entry.ifResumed { nav.go(Destinations.HISTORY) } },
-                        onOpenSales = { scope.launch { pages.show(Page.SALE) } },
+                        onOpenPlant = { id -> entry.ifResumed { nav.go(Destinations.dex(id)) } },
+                        onOpenEntry = { id -> entry.ifResumed { nav.go(Destinations.entry(id)) } },
+                        onRegister = { scope.launch { pages.show(Page.REGISTER) } },
                     )
                 },
                 collection = {

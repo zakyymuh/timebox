@@ -30,15 +30,22 @@ data class DexEntry(
     val forSaleSince: LocalDate? = null,
     /** Where it lives; null for a wish, which isn't anywhere yet. A sold plant keeps its last place. */
     val location: Location? = null,
+    /** It died that day: kept, with its photos and history, but out of the collection. */
+    val diedOn: LocalDate? = null,
+    /** What happened, e.g. "root rot"; may be blank. */
+    val diedNote: String = "",
 ) {
     /** Owned and still here: what the collection's count and breeding show. */
-    val inCollection: Boolean get() = owned && soldOn == null
+    val inCollection: Boolean get() = owned && soldOn == null && diedOn == null
 
     /** What the collection grid shows: in the collection and not on the sales shelf. */
     val inGrid: Boolean get() = inCollection && !forSale
 
-    /** Sold: its page still opens, but nothing on it can be changed. */
-    val readOnly: Boolean get() = soldOn != null
+    /** Died: shown greyed at the bottom of the collection. */
+    val died: Boolean get() = owned && diedOn != null
+
+    /** Sold or died: its page still opens, but nothing on it can be changed. */
+    val readOnly: Boolean get() = soldOn != null || diedOn != null
 }
 
 /** What the edit screen holds. */
@@ -71,6 +78,12 @@ object Dex {
 
     /** The collection grid: a plant up for sale sits under Sales instead. */
     fun grid(entries: List<DexEntry>): List<DexEntry> = entries.filter { it.inGrid }
+
+    /** Plants that died, for the bottom of the collection: the latest death first. */
+    fun gone(entries: List<DexEntry>): List<DexEntry> =
+        entries.filter { it.died && it.soldOn == null }.sortedWith(compareByDescending<DexEntry> { it.diedOn }.thenByDescending { it.number })
+
+    const val MAX_DIED_NOTE = 120
 
     fun gotIt(entry: DexEntry, today: LocalDate): DexEntry = entry.copy(owned = true, acquired = today)
 

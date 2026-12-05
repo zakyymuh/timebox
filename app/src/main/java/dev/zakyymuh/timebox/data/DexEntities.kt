@@ -49,10 +49,15 @@ data class DexEntity(
     val forSaleSince: LocalDate? = null,
     /** Where it lives (v18), a copy of its newest move; null for a wish. */
     val location: String? = null,
+    /** It died that day (v20): the row stays, out of the collection. */
+    val diedOn: LocalDate? = null,
+    @ColumnInfo(defaultValue = "") val diedNote: String = "",
 ) {
     fun toModel() = DexEntry(
         id, number, name, species, owned, photo, acquired, note, priceLow, priceHigh, forSale, askingPrice, soldOn, forSaleSince,
         location = Location.of(location),
+        diedOn = diedOn,
+        diedNote = diedNote,
     )
 }
 
@@ -192,6 +197,13 @@ interface DexDao {
 
     @Query("SELECT * FROM move WHERE dexId = :id")
     suspend fun moves(id: Long): List<MoveEntity>
+
+    /** Every collection plant's moves, for the home feed. */
+    @Query("SELECT * FROM move WHERE dexId IS NOT NULL")
+    fun allMovesFlow(): Flow<List<MoveEntity>>
+
+    @Query("UPDATE dex SET diedOn = :on, diedNote = :note WHERE id = :id")
+    suspend fun setDied(id: Long, on: LocalDate?, note: String)
 
     @Query("SELECT * FROM move WHERE id = :moveId AND dexId IS NOT NULL")
     suspend fun move(moveId: Long): MoveEntity?
