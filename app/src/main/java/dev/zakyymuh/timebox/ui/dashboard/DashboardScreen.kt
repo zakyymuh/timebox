@@ -1,80 +1,74 @@
 package dev.zakyymuh.timebox.ui.dashboard
 
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
-import kotlinx.coroutines.delay
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableIntStateOf
-import dev.zakyymuh.timebox.ui.common.SettingsScreen
-import dev.zakyymuh.timebox.ui.common.SettingsButton
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import dev.zakyymuh.timebox.ui.theme.Small
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.zakyymuh.timebox.core.feed.ActivityPost
+import dev.zakyymuh.timebox.core.feed.Feed
+import dev.zakyymuh.timebox.core.feed.NextWatering
+import dev.zakyymuh.timebox.core.feed.PostKind
+import dev.zakyymuh.timebox.core.feed.WaterToday
+import dev.zakyymuh.timebox.core.feed.WateringPosts
+import dev.zakyymuh.timebox.core.plants.FunFact
+import dev.zakyymuh.timebox.core.plants.Plant
 import dev.zakyymuh.timebox.ui.collection.DexPhoto
+import dev.zakyymuh.timebox.ui.common.SettingsButton
+import dev.zakyymuh.timebox.ui.common.SettingsScreen
+import dev.zakyymuh.timebox.ui.pages.PillBarClearance
+import dev.zakyymuh.timebox.ui.plants.toColor
 import dev.zakyymuh.timebox.ui.theme.Fresh
 import dev.zakyymuh.timebox.ui.theme.Label
-import dev.zakyymuh.timebox.core.collection.Breeding
-import dev.zakyymuh.timebox.core.collection.Cross
-import dev.zakyymuh.timebox.core.soil.SampleStatus
-import dev.zakyymuh.timebox.ui.common.SoftCard
-import dev.zakyymuh.timebox.ui.plants.PlantDot
+import dev.zakyymuh.timebox.ui.theme.Small
+import kotlinx.coroutines.delay
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
-private const val GREETING = "Hello, Zaky 👋"
-
-/** The week, the collection, the four small tiles and breeding: they come in one by one. */
-private const val CARDS = 7
-private const val REVEAL_STEP_MS = 140L
+private const val REVEAL_STEP_MS = 120L
 
 /** Hidden until [order] < [shown], then fades in and rises a little into place. */
 @Composable
@@ -90,32 +84,24 @@ private fun Modifier.reveal(order: Int, shown: Int): Modifier {
     }
 }
 
-/** One padding, corner and gap for every dashboard card, so their edges line up. */
-internal val CARD_PADDING = 20.dp
-internal val CARD_CORNER = 32.dp
-internal val CARD_GAP = 14.dp
-private val ICON = 56.dp
-private val SMALL_ICON = 40.dp
-private val GRID_GAP = 10.dp
-private val SMALL_CORNER = 22.dp
+private val PostShape = RoundedCornerShape(28.dp)
 
 /**
- * The front door: a greeting with a plant fact, the plant schedule as a week, the
- * collection tile with a 2×2 of small icon tiles beside it (history, sales, the soil
- * air-space check, the light check), and breeding.
+ * Home, like a feed: a row of round "stories" (watering, soil, light, breeding, history),
+ * then posts: what to water today, the next watering, the fact of the day, and everything
+ * that happened in the collection these two weeks.
  */
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel,
-    soil: SampleStatus?,
     onOpenSoil: () -> Unit,
     onOpenLight: () -> Unit,
-    crosses: List<Cross>?,
     onOpenBreeding: () -> Unit,
     onOpenPlants: () -> Unit,
-    onOpenCollection: () -> Unit,
     onOpenHistory: () -> Unit,
-    onOpenSales: () -> Unit,
+    onOpenPlant: (Long) -> Unit,
+    onOpenEntry: (String) -> Unit,
+    onRegister: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
@@ -124,13 +110,13 @@ fun DashboardScreen(
         onPauseOrDispose { }
     }
 
-    // How many cards have come in. Once the data is there they arrive one by one, top
-    // first; saved, so coming back to the dashboard doesn't play it again.
+    // Posts come in one by one, top first; saved, so coming back doesn't play it again.
     var shown by rememberSaveable { mutableIntStateOf(0) }
     val ready = state.date != null
-    LaunchedEffect(ready) {
+    val total = 4 + state.posts.size.coerceAtLeast(1)
+    LaunchedEffect(ready, total) {
         if (!ready) return@LaunchedEffect
-        while (shown < CARDS) {
+        while (shown < total) {
             delay(REVEAL_STEP_MS)
             shown++
         }
@@ -138,201 +124,237 @@ fun DashboardScreen(
     // Saved: picking light or dark recreates the activity, and Settings should stay open.
     var settings by rememberSaveable { mutableStateOf(false) }
 
-    // The header draws under the status bar itself, so the page takes no top inset here.
-    Scaffold(containerColor = Fresh.Page, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { insets ->
+    Scaffold(containerColor = Fresh.Page) { insets ->
         Box(Modifier.padding(insets).fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding(),
-        ) {
-            // Part of the page: it scrolls away with everything else.
-            GreetingHeader {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(GREETING, style = MaterialTheme.typography.headlineLarge, color = Fresh.Ink, modifier = Modifier.weight(1f))
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
+                ) {
+                    Text(
+                        "papacti",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Fresh.Ink,
+                        modifier = Modifier.weight(1f),
+                    )
                     SettingsButton(onClick = { settings = true })
                 }
-                FactLine(state.fact?.text.orEmpty(), viewModel::shuffleFact)
-            }
 
-            Column(Modifier.padding(horizontal = 20.dp)) {
-                state.date?.let { Box(Modifier.reveal(0, shown)) { WeekCard(state.week, it, onOpenPlants) } }
+                Stories(onOpenPlants, onOpenSoil, onOpenLight, onOpenBreeding, onOpenHistory, Modifier.reveal(0, shown))
 
-                Row(Modifier.padding(top = CARD_GAP)) {
-                    CollectionTile(state.cover, state.owned, onOpenCollection, Modifier.weight(1f).reveal(1, shown))
-                    Spacer(Modifier.width(CARD_GAP))
-                    // Beside the collection, the same size: four small doors, two by two.
-                    Column(Modifier.weight(1f).aspectRatio(1f)) {
-                        Row(Modifier.weight(1f)) {
-                            IconTile("🕘", "Open history", Brush.verticalGradient(listOf(Fresh.Page, Lilac.copy(alpha = 0.22f))), onOpenHistory, Modifier.weight(1f).reveal(2, shown))
-                            Spacer(Modifier.width(GRID_GAP))
-                            IconTile("💲", "Open sales: ${state.sales}", Brush.verticalGradient(listOf(Fresh.Page, Fresh.Pastel)), onOpenSales, Modifier.weight(1f).reveal(3, shown))
-                        }
-                        Spacer(Modifier.height(GRID_GAP))
-                        Row(Modifier.weight(1f)) {
-                            IconTile(
-                                "🧪",
-                                if (soil is SampleStatus.Due) "Open soil air space check, due now" else "Open soil air space check",
-                                // A deeper blue when a check is due.
-                                if (soil is SampleStatus.Due) {
-                                    Brush.verticalGradient(listOf(Color(0xFF9CCEF2), Color(0xFF5E9FD3)))
-                                } else {
-                                    Brush.verticalGradient(listOf(Color(0xFFE6F5FF), Color(0xFFBFE2FF)))
-                                },
-                                onOpenSoil,
-                                Modifier.weight(1f).reveal(4, shown),
-                            )
-                            Spacer(Modifier.width(GRID_GAP))
-                            IconTile("☀️", "Open light check", Brush.verticalGradient(listOf(Color(0xFFFFF6DC), Color(0xFFFFE1B0))), onOpenLight, Modifier.weight(1f).reveal(5, shown))
+                val date = state.date
+                if (date != null) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        state.waterToday?.let { WaterTodayPost(it, onOpenPlants, Modifier.reveal(1, shown)) }
+                        state.next?.let { NextWateringPost(it, onOpenPlants, Modifier.reveal(2, shown)) }
+                        state.fact?.let { FactPost(it, onOpenEntry, Modifier.reveal(3, shown)) }
+                        if (state.posts.isEmpty()) {
+                            Post("🌱", "Nothing new lately", null, onClick = onRegister, modifier = Modifier.reveal(4, shown)) {
+                                Text("Register a plant →", style = MaterialTheme.typography.titleMedium, color = Fresh.GreenDeep)
+                            }
+                        } else {
+                            state.posts.forEachIndexed { i, post ->
+                                ActivityPostCard(post, date, onOpenPlant, Modifier.reveal(4 + i, shown))
+                            }
                         }
                     }
                 }
-
-                crosses?.let { Box(Modifier.reveal(6, shown)) { BreedingCard(it.firstOrNull(), onOpenBreeding) } }
                 // Clear of the floating page bar.
-                Spacer(Modifier.height(dev.zakyymuh.timebox.ui.pages.PillBarClearance))
+                Spacer(Modifier.height(PillBarClearance))
             }
-        }
-        if (settings) SettingsScreen(onClose = { settings = false })
+            if (settings) SettingsScreen(onClose = { settings = false })
         }
     }
 }
 
-/**
- * A square tile in the reference's style: an icon in a circle at the top, a small
- * "• label" and a bold title at the bottom.
- */
+/** Round "stories" at the top: the screens that are not pages, one tap away. */
 @Composable
-private fun Tile(
-    color: Color,
-    ink: Color,
-    label: String,
-    title: String,
-    onClick: () -> Unit,
-    description: String,
+private fun Stories(
+    onOpenPlants: () -> Unit,
+    onOpenSoil: () -> Unit,
+    onOpenLight: () -> Unit,
+    onOpenBreeding: () -> Unit,
+    onOpenHistory: () -> Unit,
     modifier: Modifier,
-    titleStyle: TextStyle = MaterialTheme.typography.titleLarge,
-    backdrop: @Composable BoxScope.() -> Unit = {},
-    icon: @Composable () -> Unit,
 ) {
-    val shape = RoundedCornerShape(CARD_CORNER)
-    Box(
-        modifier = modifier
-            .aspectRatio(1f)
-            .shadow(10.dp, shape, ambientColor = Fresh.Ink.copy(alpha = 0.08f), spotColor = Fresh.Ink.copy(alpha = 0.08f))
-            .clip(shape)
-            .background(color)
-            .clickable(role = Role.Button, onClickLabel = description, onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = description },
+    Row(
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        modifier = modifier.fillMaxWidth().padding(vertical = 10.dp),
     ) {
-        backdrop()
-        Column(Modifier.matchParentSize().padding(CARD_PADDING)) {
-        icon()
-        Spacer(Modifier.weight(1f))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(6.dp).background(ink, CircleShape))
-            Spacer(Modifier.width(8.dp))
-            Text(label, style = Label, color = ink.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(title, style = titleStyle, fontWeight = FontWeight.Bold, color = ink, maxLines = 4, overflow = TextOverflow.Ellipsis)
-        }
+        Story("💧", "Watering", onOpenPlants)
+        Story("🪨", "Soil", onOpenSoil)
+        Story("☀️", "Light", onOpenLight)
+        Story("❤️", "Breeding", onOpenBreeding)
+        Story("📜", "History", onOpenHistory)
     }
 }
 
-/**
- * The way into the collection: a random photo from it fills the tile (new each open),
- * darkened at the bottom so the white text reads. Lilac until there is a photo.
- */
 @Composable
-private fun CollectionTile(cover: String?, owned: String, onOpen: () -> Unit, modifier: Modifier) {
-    Tile(
-        Lilac, Color.White, owned, "Collection", onOpen, "Open collection", modifier,
-        backdrop = {
-            if (cover != null) {
-                DexPhoto(cover, Modifier.matchParentSize(), side = 480)
-                Box(
-                    Modifier.matchParentSize().background(
-                        Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f)),
-                    ),
-                )
-            }
-        },
+private fun Story(glyph: String, label: String, onClick: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(4.dp)
+            .semantics { contentDescription = "Open $label" },
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.size(ICON).clip(CircleShape).background(Color.White),
+            modifier = Modifier
+                .size(60.dp)
+                .border(2.5.dp, Brush.linearGradient(listOf(Fresh.Green, Fresh.Pastel, Fresh.GreenDeep)), CircleShape)
+                .padding(5.dp)
+                .clip(CircleShape)
+                .background(Fresh.Card),
         ) {
-            Text("🪴", fontSize = 26.sp)
+            Text(glyph, fontSize = 24.sp)
         }
+        Text(label, style = Small, color = Fresh.Ink, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
-/**
- * One of the four small doors beside the collection: just an emoji on a soft gradient,
- * named for screen readers.
- */
+/** One post: a round icon, a bold title and how long ago in the header, then [content]. */
 @Composable
-private fun IconTile(
-    emoji: String,
-    description: String,
-    background: Brush,
-    onClick: () -> Unit,
-    modifier: Modifier,
+private fun Post(
+    icon: String,
+    title: String,
+    age: String?,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(SMALL_CORNER)
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .fillMaxHeight()
-            .shadow(8.dp, shape, ambientColor = Fresh.Ink.copy(alpha = 0.08f), spotColor = Fresh.Ink.copy(alpha = 0.08f))
-            .clip(shape)
-            .background(background)
-            .clickable(role = Role.Button, onClickLabel = description, onClick = onClick)
-            .clearAndSetSemantics { contentDescription = description },
-    ) {
-        Text(emoji, fontSize = 28.sp)
-    }
-}
-
-/** The way into breeding: full width, a heart, and a line about the latest cross. */
-@Composable
-private fun BreedingCard(latest: Cross?, onOpen: () -> Unit) {
-    SoftCard(
-        color = Fresh.Page,
-        corner = CARD_CORNER,
-        onClick = onOpen,
-        modifier = Modifier
-            .padding(top = CARD_GAP)
-            .shadow(10.dp, RoundedCornerShape(CARD_CORNER), ambientColor = Fresh.Ink.copy(alpha = 0.08f), spotColor = Fresh.Ink.copy(alpha = 0.08f)),
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(PostShape)
+            .background(Fresh.Card)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(SMALL_ICON).clip(CircleShape).background(Color(0xFFFFE3EA)),
-            ) {
-                Text("❤️", fontSize = 18.sp)
+            Box(Modifier.size(36.dp).clip(CircleShape).background(Fresh.Page), contentAlignment = Alignment.Center) {
+                Text(icon, fontSize = 18.sp)
             }
-            Spacer(Modifier.width(12.dp))
-            Text("Breeding", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Fresh.Ink, modifier = Modifier.weight(1f))
-            Text("→", style = MaterialTheme.typography.titleMedium, color = Fresh.InkSoft)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Fresh.Ink)
+                subtitle?.let { Text(it, style = Small, color = Fresh.InkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+            age?.let { Text(it, style = Small, color = Fresh.InkSoft) }
         }
-        Spacer(Modifier.height(10.dp))
-        Text(Breeding.teaser(latest), style = MaterialTheme.typography.bodyMedium, color = Fresh.InkSoft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(12.dp))
+        content()
     }
 }
 
-/** A plant fact under the greeting. A tap shows another. */
 @Composable
-private fun FactLine(text: String, onShuffle: () -> Unit) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = Fresh.InkSoft,
-        modifier = Modifier
-            .padding(top = 4.dp)
-            .fillMaxWidth()
-            .clickable(onClickLabel = "Show another fact", onClick = onShuffle),
-    )
+private fun WaterTodayPost(today: WaterToday, onOpen: () -> Unit, modifier: Modifier) {
+    Post("💧", "Water today", null, onClick = onOpen, modifier = modifier) {
+        when {
+            today.due.isEmpty() && today.watered.isEmpty() ->
+                Text("Nothing to water today 🌿", style = MaterialTheme.typography.bodyLarge, color = Fresh.Ink)
+            today.allDone -> {
+                Text("All watered today ✓", style = MaterialTheme.typography.bodyLarge, color = Fresh.GreenDeep)
+                Spacer(Modifier.height(6.dp))
+                today.watered.forEach { ScheduleLine(it, faded = true) }
+            }
+            else -> {
+                today.due.forEach { ScheduleLine(it) }
+                today.watered.forEach { ScheduleLine(it, faded = true, done = true) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NextWateringPost(next: NextWatering, onOpen: () -> Unit, modifier: Modifier) {
+    Post("📅", "Next watering", null, onClick = onOpen, modifier = modifier, subtitle = WateringPosts.whenLine(next)) {
+        next.plants.forEach { ScheduleLine(it) }
+    }
+}
+
+/** A schedule item: its colour, its place and its name. */
+@Composable
+private fun ScheduleLine(plant: Plant, faded: Boolean = false, done: Boolean = false) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(plant.colour.toColor()))
+        Spacer(Modifier.width(10.dp))
+        Text(
+            "${plant.location.icon}  ${plant.name}" + if (done) "  ✓" else "",
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (faded) Fresh.InkSoft else Fresh.Ink,
+        )
+    }
+}
+
+@Composable
+private fun FactPost(fact: FunFact, onOpenEntry: (String) -> Unit, modifier: Modifier) {
+    Post("🌵", fact.entry.name, null, onClick = { onOpenEntry(fact.entry.id) }, modifier = modifier, subtitle = "Fun fact of the day") {
+        Text(fact.text, style = MaterialTheme.typography.bodyLarge, color = Fresh.Ink)
+    }
+}
+
+/** Something that happened: one plant, or a carousel of the plants it happened to that day. */
+@Composable
+private fun ActivityPostCard(post: ActivityPost, today: LocalDate, onOpenPlant: (Long) -> Unit, modifier: Modifier) {
+    val count = post.items.size
+    Post(
+        post.kind.icon,
+        if (count > 1) "${post.kind.title} · $count" else post.kind.title,
+        Feed.age(post.date, today),
+        onClick = null,
+        modifier = modifier,
+    ) {
+        val pager = rememberPagerState { count }
+        HorizontalPager(state = pager, pageSpacing = 12.dp) { page ->
+            val item = post.items[page]
+            val entry = item.entry
+            Column(Modifier.then(if (entry != null) Modifier.clickable { onOpenPlant(entry.id) } else Modifier)) {
+                DexPhoto(
+                    entry?.photo,
+                    Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(20.dp)),
+                    wished = post.kind == PostKind.DIED,
+                    side = 1080,
+                    emojiSize = 64.sp,
+                    peek = true,
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(item.name, style = MaterialTheme.typography.titleLarge, color = Fresh.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (item.line.isNotBlank() && post.kind != PostKind.NEW) {
+                    Text(
+                        item.line,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (post.kind == PostKind.SOLD || post.kind == PostKind.FOR_SALE) Fresh.GreenDeep else Fresh.Ink,
+                    )
+                }
+                entry?.let {
+                    Text(
+                        Feed.caption(it),
+                        style = Label,
+                        fontStyle = if (it.species.isNotBlank()) FontStyle.Italic else FontStyle.Normal,
+                        color = Fresh.InkSoft,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        if (count > 1) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp),
+            ) {
+                repeat(count) { i ->
+                    val on = i == pager.currentPage
+                    Box(Modifier.size(if (on) 8.dp else 6.dp).clip(CircleShape).background(if (on) Fresh.Ink else Fresh.InkSoft.copy(alpha = 0.35f)))
+                }
+            }
+        }
+    }
 }

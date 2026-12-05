@@ -42,14 +42,14 @@ import dev.zakyymuh.timebox.ui.theme.Small
  * collection opens its page; one that left shows its kept name, greyed.
  */
 @Composable
-fun OriginCard(origin: DexOrigin, onOpenPlant: (Long) -> Unit, modifier: Modifier = Modifier) {
+fun OriginCard(origin: DexOrigin, onOpenPlant: (Long) -> Unit, modifier: Modifier = Modifier, died: Set<Long> = emptySet()) {
     SoftCard(color = Fresh.Pastel, corner = 20.dp, modifier = modifier) {
         Text(if (origin.fatherName == null) "Repotted from" else "Grown from a cross of", style = Label, color = Fresh.GreenDeep.copy(alpha = 0.75f))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ParentLink(origin.motherName, origin.motherId, onOpenPlant)
+            ParentLink(origin.motherName.withDied(origin.motherId, died), origin.motherId, onOpenPlant)
             origin.fatherName?.let { father ->
                 Text("  ×  ", style = MaterialTheme.typography.titleMedium, color = Fresh.GreenDeep)
-                ParentLink(father, origin.fatherId, onOpenPlant)
+                ParentLink(father.withDied(origin.fatherId, died), origin.fatherId, onOpenPlant)
             }
         }
         if (origin.motherId == null || (origin.fatherName != null && origin.fatherId == null)) {
@@ -57,6 +57,9 @@ fun OriginCard(origin: DexOrigin, onOpenPlant: (Long) -> Unit, modifier: Modifie
         }
     }
 }
+
+/** "Kikko 🥀" for a parent that died. */
+private fun String.withDied(id: Long?, died: Set<Long>): String = if (id != null && id in died) "$this 🥀" else this
 
 @Composable
 private fun ParentLink(name: String, id: Long?, onOpenPlant: (Long) -> Unit) {
@@ -87,7 +90,7 @@ fun PlantList(title: String, plants: List<DexEntry>, onOpenPlant: (Long) -> Unit
                         DexPhoto(p.photo, Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)), side = 160, emojiSize = 20.sp, peek = true)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(p.name, style = MaterialTheme.typography.titleMedium, color = Fresh.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (p.died) "${p.name} 🥀" else p.name, style = MaterialTheme.typography.titleMedium, color = Fresh.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(Dex.label(p.number), style = Label, color = Fresh.InkSoft)
                         }
                     }

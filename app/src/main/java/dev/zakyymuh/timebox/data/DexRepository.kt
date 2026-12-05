@@ -1,5 +1,7 @@
 package dev.zakyymuh.timebox.data
 
+import dev.zakyymuh.timebox.core.feed.PlantMove
+
 import dev.zakyymuh.timebox.core.collection.Cross
 import dev.zakyymuh.timebox.core.collection.Dex
 import dev.zakyymuh.timebox.core.collection.DexEntry
@@ -164,6 +166,31 @@ class DexRepository(
 
     /** Takes back one move; the plant goes back to where it was before. A registration stays. */
     suspend fun deleteMove(moveId: Long) = dao.unmove(moveId)
+
+    /** Every collection plant's moves, for the home feed. */
+    fun plantMovesFlow(): Flow<List<PlantMove>> =
+        dao.allMovesFlow().map { log -> log.mapNotNull { m -> m.dexId?.let { PlantMove(it, m.toModel()) } } }
+
+    /**
+     * Plant [id] died [on] (never after today), with an optional [note]. It leaves the
+     * collection and the sales shelf, but keeps its page, photos and history. Only a plant
+     * still in the collection can die.
+     */
+    suspend fun markDied(id: Long, on: LocalDate, note: String) {
+        val row = dao.entry(id) ?: return
+        if (!row.toModel().inCollection) return
+        dao.update(
+            row.copy(
+                diedOn = minOf(on, todayDate()),
+                diedNote = note.trim().take(Dex.MAX_DIED_NOTE),
+                forSale = false,
+                forSaleSince = null,
+            ),
+        )
+    }
+
+    /** Takes back a death marked by mistake: the plant is back in the collection. */
+    suspend fun undoDied(id: Long) = dao.setDied(id, null, "")
 
     private fun registered(location: Location, on: LocalDate) = MoveEntity(
         location = location.name,

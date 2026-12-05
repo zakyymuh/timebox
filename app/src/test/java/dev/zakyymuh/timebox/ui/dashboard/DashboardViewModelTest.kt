@@ -34,7 +34,6 @@ import org.robolectric.annotation.Config
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlin.random.Random
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -66,89 +65,10 @@ class DashboardViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun vm(random: Random = Random(1)) = DashboardViewModel(plants, dex, sales, clock, random)
+    private fun vm() = DashboardViewModel(plants, dex, sales, clock)
 
     private suspend fun DashboardViewModel.await(check: (DashboardState) -> Boolean) =
         withTimeout(5_000) { state.first(check) }
-
-    @Test
-    fun `the collection tile shows a random owned photo, never a wish`() = runBlocking {
-        dex.add(DexForm("Greenovia"), owned = true, photo = "g.jpg")
-        dex.add(DexForm("Variegata"), owned = false, photo = "v.jpg")
-        dex.add(DexForm("Aloe"), owned = true, photo = "a.jpg")
-        val covers = (1..12).map { seed -> vm(Random(seed)).await { it.cover != null }.cover }.toSet()
-        assertEquals(setOf("g.jpg", "a.jpg"), covers)
-    }
-
-    @Test
-    fun `the collection tile counts owned plants, not wishes`() = runBlocking {
-        dex.add(DexForm("Greenovia"), owned = true, photo = null)
-        dex.add(DexForm("Variegata"), owned = false, photo = null)
-        dex.add(DexForm("Aloe"), owned = true, photo = null)
-        assertEquals("2 plants", vm().await { it.owned == "2 plants" }.owned)
-    }
-
-    @Test
-    fun `a sold plant is not counted or used as the cover`() = runBlocking {
-        val sold = dex.add(DexForm("Greenovia"), owned = true, photo = "g.jpg")
-        dex.add(DexForm("Aloe"), owned = true, photo = "a.jpg")
-        sales.record(sold, SaleForm(SaleKind.WHOLE, price = 150_000, soldOn = LocalDate.of(2026, 11, 7)))
-        assertEquals("1 plant", vm().await { it.owned == "1 plant" }.owned)
-        val covers = (1..12).map { seed -> vm(Random(seed)).await { it.cover != null }.cover }.toSet()
-        assertEquals(setOf("a.jpg"), covers)
-    }
-
-    @Test
-    fun `sales line is nothing sold yet with no sales`() = runBlocking {
-        assertEquals("Nothing sold yet", vm().await { it.date != null }.sales)
-    }
-
-    @Test
-    fun `sales line shows this month's total`() = runBlocking {
-        val id = dex.add(DexForm("Astro"), owned = true, photo = null)
-        sales.record(id, SaleForm(SaleKind.PUP, quantity = 3, price = 420_000, soldOn = LocalDate.of(2026, 11, 2)))
-        assertEquals("Rp 420.000 this month", vm().await { it.sales == "Rp 420.000 this month" }.sales)
-    }
-
-    @Test
-    fun `the fun fact is drawn at random when the app opens`() = runBlocking {
-        val state = vm(Random(3)).await { it.date != null }
-        assertEquals(FunFacts.random(Random(3)), state.fact)
-    }
-
-    @Test
-    fun `tapping the fun fact shows another one`() = runBlocking {
-        val model = vm()
-        val first = model.await { it.fact != null }.fact
-        model.shuffleFact()
-        model.await { it.fact != null && it.fact != first }
-        Unit
-    }
-
-    @Test
-    fun `no plant event shows until something has happened`() = runBlocking {
-        assertNull(vm().await { it.date != null }.event)
-    }
-
-    @Test
-    fun `a watering gives a plant event line`() = runBlocking {
-        val aloe = plant("Aloe", everyDays = 3, lastWatered = d(4))
-        plants.water(aloe)
-        val state = vm().await { it.event != null }
-        assertTrue(state.event!!.contains("Aloe"))
-    }
-
-    @Test
-    fun `after midnight refresh shows the new day`() = runBlocking {
-        val model = vm()
-        model.await { it.date == java.time.LocalDate.of(2026, 11, 7) }
-
-        clock.now = afterMidnight
-        model.refresh()
-
-        model.await { it.date == java.time.LocalDate.of(2026, 11, 8) }
-        Unit
-    }
 
     private fun d(day: Int) = java.time.LocalDate.of(2026, 11, day)
 
@@ -159,23 +79,55 @@ class DashboardViewModelTest {
         ))
 
     @Test
-    fun `the week runs from three days back to three days ahead`() = runBlocking {
-        val state = vm().await { it.date != null }
-        assertEquals((4..10).map(::d), state.week.map { it.date })
+    fun `after midnight refresh shows the new day`() = runBlocking {
+        val model = vm()
+        model.await { it.date == d(7) }
+
+        clock.now = afterMidnight
+        model.refresh()
+
+        model.await { it.date == d(8) }
+        Unit
     }
 
     @Test
-    fun `the week shows today's watering and what is coming`() = runBlocking {
+    fun `water today lists what is due and what was watered, next watering the soonest after`() = runBlocking {
         val aloe = plant("Aloe", everyDays = 3, lastWatered = d(4)) // due today, the 7th
-        plant("Basil", everyDays = 2, lastWatered = d(7)) // due the 9th
+        plant("Cactus", everyDays = 5, lastWatered = d(3)) // due the 8th
+        plant("Basil", everyDays = 2, lastWatered = d(6)) // due the 8th
+        val state = vm().await { it.waterToday?.due?.isNotEmpty() == true }
+        assertEquals(listOf("Aloe"), state.waterToday!!.due.map { it.name })
+        assertEquals(1, state.next!!.inDays)
+        assertEquals(listOf("Basil", "Cactus"), state.next!!.plants.map { it.name }.sorted())
+
         plants.water(aloe)
-        val state = vm().await { s -> s.week.any { it.plants.isNotEmpty() } }
-        fun on(day: Int) = state.week.single { it.date == d(day) }.plants.map { it.plant.name to it.mark }
-        // Basil's last watered date is today, so it counts as watered too.
-        assertEquals(listOf("Aloe" to DayMark.Watered, "Basil" to DayMark.Watered), on(7))
-        assertEquals(listOf("Aloe" to DayMark.Watered), on(4))
-        assertEquals(emptyList<Pair<String, DayMark>>(), on(8))
-        assertEquals(listOf("Basil" to DayMark.Coming), on(9))
-        assertEquals(listOf("Aloe" to DayMark.Coming), on(10))
+        val after = vm().await { it.waterToday?.due?.isEmpty() == true }
+        assertEquals(listOf("Aloe"), after.waterToday!!.watered.map { it.name })
+        assertTrue(after.waterToday!!.allDone)
+    }
+
+    @Test
+    fun `the fun fact is the same all day`() = runBlocking {
+        val first = vm().await { it.fact != null }.fact
+        val again = vm().await { it.fact != null }.fact
+        assertEquals(first, again)
+    }
+
+    @Test
+    fun `a plant got today and a sale are posts, a wish is not`() = runBlocking {
+        val astro = dex.add(DexForm("Astro"), owned = true, photo = "a.jpg")
+        dex.add(DexForm("Variegata"), owned = false, photo = "v.jpg")
+        sales.record(astro, SaleForm(SaleKind.PUP, quantity = 3, price = 420_000, soldOn = d(7)))
+        val state = vm().await { it.posts.size >= 2 }
+        val kinds = state.posts.map { it.kind }.toSet()
+        assertEquals(setOf(dev.zakyymuh.timebox.core.feed.PostKind.NEW, dev.zakyymuh.timebox.core.feed.PostKind.SOLD), kinds)
+        assertEquals(listOf("Astro"), state.posts.first { it.kind == dev.zakyymuh.timebox.core.feed.PostKind.NEW }.items.map { it.name })
+    }
+
+    @Test
+    fun `nothing at all gives no posts`() = runBlocking {
+        val state = vm().await { it.date != null }
+        assertTrue(state.posts.isEmpty())
+        assertNull(state.next)
     }
 }

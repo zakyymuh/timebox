@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -229,6 +230,7 @@ fun CollectionScreen(
                     DexGrid(
                         pageSort.apply(Moves.filter(owned, place) { it.location }),
                         wishlist = false,
+                        gone = Moves.filter(lists.gone, place) { it.location },
                         picked = picked,
                         onOpen = { id -> if (selecting) picked = picked.toggled(id) else onOpen(id) },
                         onPick = { id -> picked = picked.toggled(id) },
@@ -252,9 +254,11 @@ private fun DexGrid(
     onOpen: (Long) -> Unit,
     picked: List<Long> = emptyList(),
     onPick: ((Long) -> Unit)? = null,
+    /** Plants that died: greyed at the bottom, under their own heading; never picked. */
+    gone: List<DexEntry> = emptyList(),
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        if (shown.isEmpty()) {
+        if (shown.isEmpty() && gone.isEmpty()) {
             Text(
                 if (wishlist) "Plants you dream of go here." else "Every plant you own, with its photo and number.",
                 style = MaterialTheme.typography.headlineSmall,
@@ -262,7 +266,7 @@ private fun DexGrid(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                if (wishlist) "Tap Add a wish below to wish for one." else "Tap Add a plant below to add your first.",
+                "Swipe right from Home to register one.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Fresh.InkSoft.copy(alpha = 0.6f),
             )
@@ -279,6 +283,23 @@ private fun DexGrid(
                         picked = entry.id in picked,
                         onLongClick = onPick?.let { pick -> { pick(entry.id) } },
                     ) { onOpen(entry.id) }
+                }
+                if (gone.isNotEmpty()) {
+                    item(key = "gone", span = { GridItemSpan(maxLineSpan) }) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
+                            Box(Modifier.weight(1f).height(1.dp).background(Fresh.InkSoft.copy(alpha = 0.25f)))
+                            Text(
+                                "🥀 Gone · ${gone.size}",
+                                style = Label,
+                                color = Fresh.InkSoft,
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                            )
+                            Box(Modifier.weight(1f).height(1.dp).background(Fresh.InkSoft.copy(alpha = 0.25f)))
+                        }
+                    }
+                    items(gone, key = { "gone-${it.id}" }) { entry ->
+                        DexCard(entry) { if (picked.isEmpty()) onOpen(entry.id) }
+                    }
                 }
             }
         }
@@ -334,7 +355,7 @@ internal fun DexCard(
             .padding(8.dp),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp))) {
-            DexPhoto(entry.photo, Modifier.matchParentSize(), wished = !entry.owned)
+            DexPhoto(entry.photo, Modifier.matchParentSize(), wished = !entry.owned || entry.died)
             overlay()
             if (picked) {
                 Text(
@@ -354,7 +375,7 @@ internal fun DexCard(
             Text(
                 entry.name,
                 style = MaterialTheme.typography.titleMedium,
-                color = if (entry.owned) Fresh.Ink else Fresh.InkSoft,
+                color = if (entry.owned && !entry.died) Fresh.Ink else Fresh.InkSoft,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -390,7 +411,9 @@ fun DexDetailScreen(
     val origin by viewModel.origin.collectAsStateWithLifecycle()
     val children by viewModel.children.collectAsStateWithLifecycle()
     val moves by viewModel.moves.collectAsStateWithLifecycle()
+    val diedIds by viewModel.diedIds.collectAsStateWithLifecycle()
     var repotting by rememberSaveable { mutableStateOf(false) }
+    var dying by rememberSaveable { mutableStateOf(false) }
     var moving by rememberSaveable { mutableStateOf(false) }
     // The $ dialog, the asking-price dialog on the shelf, and the Sold pop-up.
     var listing by rememberSaveable { mutableStateOf(false) }
@@ -567,6 +590,20 @@ fun DexDetailScreen(
         )
     }
 
+    val living = state.entry?.takeIf { it.inCollection }
+    if (dying && living != null) {
+        DiedDialog(
+            name = living.name,
+            today = viewModel.todayDate(),
+            onSave = { on, note ->
+                dying = false
+                viewModel.markDied(on, note)
+                Toast.makeText(context, "Rest in peace, ${living.name} 🥀", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { dying = false },
+        )
+    }
+
     // Deleted from the edit screen: nothing left to show here.
     LaunchedEffect(state) { if (state.loaded && state.entry == null) onBack() }
 
@@ -598,7 +635,19 @@ fun DexDetailScreen(
                     null
                 },
             )
-            origin?.let { OriginCard(it, onOpenPlant, Modifier.fillMaxWidth().padding(top = 12.dp)) }
+            val diedOn = e.diedOn
+            if (e.died && diedOn != null) {
+                SoftCard(color = Fresh.Card, corner = 20.dp, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("🥀  Died on ${diedOn.format(sinceFormat)}", style = MaterialTheme.typography.titleMedium, color = Fresh.Ink)
+                            if (e.diedNote.isNotBlank()) Text(e.diedNote, style = MaterialTheme.typography.bodyMedium, color = Fresh.InkSoft)
+                        }
+                        TextButton(onClick = { viewModel.undoDied() }) { Text("Undo", color = Fresh.GreenDeep) }
+                    }
+                }
+            }
+            origin?.let { OriginCard(it, onOpenPlant, Modifier.fillMaxWidth().padding(top = 12.dp), died = diedIds) }
 
             Text(e.name, style = MaterialTheme.typography.headlineLarge, color = Fresh.Ink, modifier = Modifier.padding(top = 18.dp))
             if (e.species.isNotBlank()) {
@@ -618,6 +667,7 @@ fun DexDetailScreen(
             Pill(
                 text = when {
                     soldOn != null -> "Sold on ${soldOn.format(sinceFormat)}"
+                    diedOn != null -> "Died on ${diedOn.format(sinceFormat)}"
                     e.owned -> e.acquired?.let { "In your collection since ${it.format(sinceFormat)}" } ?: "In your collection"
                     else -> "On your wishlist"
                 },
@@ -740,6 +790,15 @@ fun DexDetailScreen(
                             modifier = Modifier.clearAndSetSemantics {},
                         )
                     }
+                }
+            }
+            if (e.inCollection) {
+                // Quiet, at the very end: a plant that died keeps its page.
+                TextButton(
+                    onClick = { dying = true },
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp).heightIn(min = 44.dp),
+                ) {
+                    Text("🥀  Mark as died", color = Fresh.InkSoft, fontSize = 14.sp)
                 }
             }
             if (!e.owned) {
@@ -974,6 +1033,41 @@ fun DexEditScreen(
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
     }
+}
+
+/** When it died, and what happened (optional). It stays, greyed, at the bottom of the collection. */
+@Composable
+private fun DiedDialog(name: String, today: java.time.LocalDate, onSave: (java.time.LocalDate, String) -> Unit, onDismiss: () -> Unit) {
+    var on by rememberSaveable { mutableStateOf(today) }
+    var note by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Fresh.Page,
+        title = { Text("Mark $name as died?") },
+        text = {
+            Column {
+                Text(
+                    "It leaves your collection but keeps its page, photos and history. You can undo this.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Fresh.InkSoft,
+                )
+                Spacer(Modifier.height(12.dp))
+                DateField("Died on", on) { picked -> on = minOf(picked, today) }
+                Spacer(Modifier.height(10.dp))
+                TextField(
+                    value = note,
+                    onValueChange = { note = it.take(Dex.MAX_DIED_NOTE) },
+                    placeholder = { Text("What happened? e.g. root rot (optional)", color = Fresh.InkSoft) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(20.dp),
+                    colors = softFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(on, note) }) { Text("Mark as died") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /** Collection | Wish: what the Register page is adding. A floating rounded pill. */

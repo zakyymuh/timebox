@@ -520,4 +520,35 @@ class MigrationTest {
             assertEquals(fixed, dev.zakyymuh.timebox.core.dictionary.SpeciesCatalog.find(fixed)?.name)
         }
     }
+
+    @Test
+    fun `the upgrade to 20 keeps every plant, none died, and a plant can then be marked died`() = runTest {
+        createVersion1()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(19) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = error("the v1 file must already exist")
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        ALL_MIGRATIONS.filter { it.endVersion <= 19 }.forEach { it.migrate(db) }
+                    }
+                })
+                .build(),
+        )
+        helper.writableDatabase.apply {
+            val columns = "(id, number, name, species, owned, photo, acquired, note, createdAt, priceLow, priceHigh, coverPinned, forSale, askingPrice, soldOn, forSaleSince, location)"
+            execSQL("INSERT INTO dex $columns VALUES (1, 1, 'Kikko', '', 1, NULL, '$day', '', 0, NULL, NULL, 0, 0, NULL, NULL, NULL, 'INDOOR')")
+            execSQL("INSERT INTO dex $columns VALUES (2, 2, 'Godzilla', '', 0, NULL, NULL, '', 0, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL)")
+        }
+        helper.close()
+
+        val dex = openCurrent().dexDao()
+        assertEquals(listOf("Kikko", "Godzilla"), dex.entries().map { it.name })
+        assertEquals(listOf(null, null), dex.entries().map { it.diedOn })
+        assertEquals(listOf("", ""), dex.entries().map { it.diedNote })
+
+        dex.setDied(1, day, "root rot")
+        assertEquals(day, dex.entry(1)!!.diedOn)
+        assertEquals("root rot", dex.entry(1)!!.diedNote)
+    }
 }

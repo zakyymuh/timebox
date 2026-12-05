@@ -26,12 +26,17 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 /** The collection page's grid (a plant up for sale sits under Sales instead) and the wishlist. */
-data class CollectionLists(val grid: List<DexEntry>, val wishlist: List<DexEntry>)
+data class CollectionLists(
+    val grid: List<DexEntry>,
+    val wishlist: List<DexEntry>,
+    /** Plants that died, the latest first, for the bottom of the grid. */
+    val gone: List<DexEntry> = emptyList(),
+)
 
 /** The two tabs. Null until loaded, so the empty message never flashes. */
 class CollectionViewModel(private val repo: DexRepository) : ViewModel() {
     val lists: StateFlow<CollectionLists?> = repo.entriesFlow()
-        .map { all -> CollectionLists(grid = Dex.grid(all), wishlist = all.filterNot { it.owned }) }
+        .map { all -> CollectionLists(grid = Dex.grid(all), wishlist = all.filterNot { it.owned }, gone = Dex.gone(all)) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun todayDate(): LocalDate = repo.todayDate()
@@ -75,6 +80,20 @@ class DexDetailViewModel(
     /** Plants repotted out of this one or grown from its crosses. */
     val children: StateFlow<List<DexEntry>> = repo.childrenFlow(id)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Plants that died, so a died parent shows 🥀 on its children's pages. */
+    val diedIds: StateFlow<Set<Long>> = repo.entriesFlow()
+        .map { list -> list.filter { it.died }.map { it.id }.toSet() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    /** Died [on], with an optional [note]: it leaves the collection, its page stays. */
+    fun markDied(on: LocalDate, note: String) {
+        viewModelScope.launch { repo.markDied(id, on, note) }
+    }
+
+    fun undoDied() {
+        viewModelScope.launch { repo.undoDied(id) }
+    }
 
     /** Its move log, newest first. */
     val moves: StateFlow<List<Move>> = repo.movesFlow(id)
