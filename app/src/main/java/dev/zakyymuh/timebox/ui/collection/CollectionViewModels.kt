@@ -1,5 +1,6 @@
 package dev.zakyymuh.timebox.ui.collection
 
+import android.graphics.RectF
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -8,6 +9,8 @@ import dev.zakyymuh.timebox.core.collection.DexForm
 import dev.zakyymuh.timebox.core.collection.DexOrigin
 import dev.zakyymuh.timebox.core.collection.DexShot
 import dev.zakyymuh.timebox.core.collection.Dex
+import dev.zakyymuh.timebox.core.dictionary.Species
+import dev.zakyymuh.timebox.core.dictionary.SpeciesName
 import dev.zakyymuh.timebox.core.location.Location
 import dev.zakyymuh.timebox.core.location.Move
 import dev.zakyymuh.timebox.data.DexRepository
@@ -136,12 +139,12 @@ class DexDetailViewModel(
     }
 
     /**
-     * Imports the picked photos, in order, into the diary, each with [note]. [onResult] gets
-     * how many could not be read (0 when all went in).
+     * Imports the picked photos, in order and cut to their squares, into the diary, each with
+     * [note]. [onResult] gets how many could not be read (0 when all went in).
      */
-    fun addPhotos(uris: List<Uri>, note: String, onResult: (failed: Int) -> Unit) {
+    fun addPhotos(uris: List<Pair<Uri, RectF?>>, note: String, onResult: (failed: Int) -> Unit) {
         viewModelScope.launch {
-            val names = uris.mapNotNull { photos.import(it) }
+            val names = uris.mapNotNull { (uri, square) -> photos.import(uri, square) }
             repo.addPhotos(id, names, note)
             onResult(uris.size - names.size)
         }
@@ -162,6 +165,13 @@ class DexEditViewModel(
 
     private val _owned = MutableStateFlow(ownedIfNew)
     val owned: StateFlow<Boolean> = _owned.asStateFlow()
+
+    /** The two name boxes, kept as typed; the form holds them joined, genus first. */
+    private val _genus = MutableStateFlow("")
+    val genus: StateFlow<String> = _genus.asStateFlow()
+
+    private val _species = MutableStateFlow("")
+    val species: StateFlow<String> = _species.asStateFlow()
 
     private val _photo = MutableStateFlow<String?>(null)
     val photo: StateFlow<String?> = _photo.asStateFlow()
@@ -185,6 +195,7 @@ class DexEditViewModel(
             viewModelScope.launch {
                 repo.entry(id)?.let { e ->
                     _form.value = DexForm(e.name, e.species, e.note, e.priceLow, e.priceHigh)
+                    SpeciesName.split(e.species).let { _genus.value = it.genus; _species.value = it.species }
                     _owned.value = e.owned
                     _photo.value = e.photo
                     e.acquired?.let { _acquired.value = it }
@@ -195,9 +206,32 @@ class DexEditViewModel(
         }
     }
 
+    /** Any change but the name boxes', which go through [setGenus] and [setSpecies]. */
     fun update(form: DexForm) {
-        _form.value = form
+        _form.value = form.copy(species = joined())
     }
+
+    /** The genus is one word: a whole name typed here goes on into the species box. */
+    fun setGenus(typed: String) {
+        val parts = SpeciesName.split(typed)
+        _genus.value = SpeciesName.tidyGenus(parts.genus).take(MAX_GENUS)
+        if (parts.species.isNotEmpty() && _species.value.isBlank()) setSpecies(parts.species) else _form.value = _form.value.copy(species = joined())
+    }
+
+    fun setSpecies(typed: String) {
+        _species.value = SpeciesName.tidySpecies(typed.trimStart()).take(DexForm.MAX_SPECIES - _genus.value.length - 1)
+        _form.value = _form.value.copy(species = joined())
+    }
+
+    /** A suggestion picked: fills both boxes. */
+    fun pickSpecies(known: Species) {
+        val parts = SpeciesName.split(known.name)
+        _genus.value = parts.genus
+        _species.value = parts.species
+        _form.value = _form.value.copy(species = joined())
+    }
+
+    private fun joined() = SpeciesName.join(_genus.value, _species.value)
 
     fun setAcquired(date: LocalDate) {
         _acquired.value = date
@@ -207,10 +241,13 @@ class DexEditViewModel(
         if (isNew) _location.value = location
     }
 
-    /** A new entry holds its photo until Save; an existing one adds it to the diary straight away. */
-    fun changePhoto(uri: Uri, onResult: (Boolean) -> Unit) {
+    /**
+     * A new entry holds its photo, cut to [square], until Save; an existing one adds it to the
+     * diary straight away.
+     */
+    fun changePhoto(uri: Uri, square: RectF?, onResult: (Boolean) -> Unit) {
         viewModelScope.launch {
-            val name = photos.import(uri)
+            val name = photos.import(uri, square)
             if (name != null) {
                 if (isNew) {
                     _photo.value?.let(photos::delete)
@@ -244,6 +281,10 @@ class DexEditViewModel(
             repo.delete(id)
             onDone()
         }
+    }
+
+    companion object {
+        const val MAX_GENUS = 30
     }
 
     override fun onCleared() {

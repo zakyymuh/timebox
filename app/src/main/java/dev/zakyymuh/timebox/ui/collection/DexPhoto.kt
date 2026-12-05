@@ -6,6 +6,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +32,7 @@ private val greyscale = ColorFilter.colorMatrix(ColorMatrix().apply { setToSatur
 /**
  * A plant's photo, cropped to fill [modifier]'s shape. [wished] shows it grey and faded,
  * like an entry not yet caught. With no photo: a pot on pastel, or a grey ? for a wish.
+ * With [peek], holding the photo shows it large until let go; a tap still reaches the parent.
  */
 @Composable
 fun DexPhoto(
@@ -34,13 +41,29 @@ fun DexPhoto(
     wished: Boolean = false,
     side: Int = 480,
     emojiSize: TextUnit = 40.sp,
+    peek: Boolean = false,
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    var holding by remember { mutableStateOf(false) }
     val bitmap by produceState<ImageBitmap?>(null, photo, side) {
         value = photo?.let { ServiceLocator.photoStore(context).load(it, side)?.asImageBitmap() }
     }
     Box(
-        modifier = modifier.background(if (wished) Fresh.Card else Fresh.Pastel),
+        modifier = modifier
+            .background(if (wished) Fresh.Card else Fresh.Pastel)
+            .then(
+                if (peek && photo != null) {
+                    Modifier.pointerInput(photo) {
+                        detectHold { held ->
+                            if (held) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            holding = held
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         val image = bitmap
@@ -61,4 +84,5 @@ fun DexPhoto(
             )
         }
     }
+    if (holding && photo != null) PeekDialog(photo, wished, onDismiss = { holding = false })
 }
