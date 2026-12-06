@@ -271,6 +271,109 @@ const FORMATS = [
 const BLANK_FORMAT = { id: 'blank', name: 'Blank script', desc: 'Just a hook, one point, and a CTA. Build your own.',
   beats: [HOOK(), B('Point', 8, ''), CTA()] };
 
+/* ------------------------------------------------------------------ */
+/* Starter pack: a first content plan as draft scripts.                */
+/* Numbered in the suggested posting order (pillars alternate).        */
+/* Beat rows: [label, secs, kind, say, on screen, shot]                */
+/* ------------------------------------------------------------------ */
+
+const STARTER_PACK = [
+  { id: 'pack-01', title: '01 · Lifestyle · Sunday with my cacti', formatId: 'routine', formatName: 'Day in the life / routine', beats: [
+    ['Hook', 3, 'hook', 'POV: your Sunday morning is just you and a few hundred cacti.', 'POV: Sunday with [number] cacti', 'Slow push-in on the shelves, morning light, coffee in hand.'],
+    ['Moment 1', 5, 'body', '', 'First light hits the Astrophytums', 'Sun moving across the pots. No talking, let it breathe.'],
+    ['Moment 2', 5, 'body', '', 'Checking who grew this week', 'Close-up, finger pointing at new growth or a new spine.'],
+    ['Moment 3', 5, 'body', '', 'Watering only the ones that asked for it', 'Squeeze-bottle watering at the base, one or two pots only.'],
+    ['Moment 4', 5, 'body', '', 'Greenovia, still asleep 😴', 'The closed Greenovia rosettes, slow pan.'],
+    ['Wrap-up', 4, 'body', 'No rush, no to-do list. Just plants that ask for almost nothing.', '', 'Wide shot, you sitting with the coffee.'],
+    ['CTA', 3, 'cta', 'Follow if you need a slower Sunday too.', '', ''],
+  ] },
+  { id: 'pack-02', title: '02 · Care · Greenovia isn\'t dying', formatId: 'myth', formatName: 'Myth vs fact', beats: [
+    ['Hook', 3, 'hook', 'Your Greenovia isn\'t dying. It\'s sleeping.', 'It\'s NOT dying 🌹', 'A tightly closed Greenovia rosette, held up to the camera.'],
+    ['Myth', 5, 'body', 'When it closes up and the outer leaves dry, most people think it\'s dying and water it more.', 'Myth: closed up = dying', 'The closed rosette with dry outer leaves.'],
+    ['Fact', 7, 'body', 'Greenovia goes dormant in the heat. It closes into a tight rose to protect itself.', 'Fact: summer dormancy', 'Side-by-side: closed now vs open in the cool season (old photo).'],
+    ['Proof', 8, 'body', 'This one closed up in [month]. It opened again in [month], fuller than before.', 'Closed [month] → open [month]', 'Then and now photos of the same plant.'],
+    ['Do this instead', 6, 'body', 'Water much less, give it shade and airflow, and wait. Don\'t repot it while it sleeps.', 'Less water · shade · wait', 'Moving the pot into shade.'],
+    ['CTA', 3, 'cta', 'Save this for when yours closes up.', '', ''],
+  ] },
+  { id: 'pack-03', title: '03 · Collector · Ranking Astrophytum', formatId: 'tier', formatName: 'Tier ranking', beats: [
+    ['Hook', 3, 'hook', 'Ranking Astrophytum from "cute" to "how is this real".', 'Astrophytum tier list', 'Fan of 5–6 pots on the table, one hand in frame.'],
+    ['Criteria', 4, 'body', 'I\'m judging on looks only: pattern, shape and spots.', 'Judged on: looks only', ''],
+    ['S tier', 6, 'body', '[Variety], because [reason].', 'S: [variety]', 'Slow rotate of the plant.'],
+    ['A tier', 6, 'body', '[Variety]: [reason].', 'A: [variety]', ''],
+    ['B tier', 6, 'body', '[Variety]: [reason].', 'B: [variety]', ''],
+    ['Bottom tier', 6, 'body', 'And [variety] goes to the bottom. Fight me.', 'Bottom: [variety] 😬', 'The controversial pick, dramatic zoom.'],
+    ['CTA', 3, 'cta', 'Which one would you put at the top? Comment below.', '', ''],
+  ] },
+  { id: 'pack-04', title: '04 · Lifestyle · Plants for forgetful people', formatId: 'topn', formatName: 'Top N list', beats: [
+    ['Hook', 3, 'hook', '3 plants for people who forget they own plants.', '3 plants for forgetful people', 'You walking past the shelf, then a double take.'],
+    ['Item 1', 6, 'body', 'Gymnocalycium. Small, colourful, and happy with bright light that isn\'t harsh sun.', '1. Gymnocalycium', 'Gymno on a desk next to a laptop.'],
+    ['Item 2', 6, 'body', 'Greenovia. It literally closes up and sleeps through the hot months.', '2. Greenovia', 'Greenovia on a windowsill.'],
+    ['Item 3', 6, 'body', 'Astrophytum. Water it [how often] in the growing season and almost never in winter.', '3. Astrophytum', 'Astrophytum close-up, spots in focus.'],
+    ['Best item', 6, 'body', 'The real secret: gritty soil and a pot with a hole. That does most of the work.', 'The real secret: gritty soil', 'Pouring gritty mix through your fingers.'],
+    ['CTA', 3, 'cta', 'Send this to someone who kills every plant.', '', ''],
+  ] },
+  { id: 'pack-05', title: '05 · Care · Mistakes that rot Astrophytum', formatId: 'mistakes', formatName: 'Mistakes to avoid', beats: [
+    ['Hook', 3, 'hook', '3 mistakes that rot your Astrophytum.', '3 ways to rot an Astro', 'A healthy Astrophytum, then a quick cut to a rotted one (photo).'],
+    ['Mistake 1 + fix', 7, 'body', 'Watering on a schedule. Water only when the soil is fully dry, and much less when it\'s cool.', '❌ Schedule ✅ Dry soil first', 'Finger or a stick checking the soil.'],
+    ['Mistake 2 + fix', 7, 'body', 'Rich, peaty soil that stays wet. Use a gritty mineral mix instead.', '❌ Peat ✅ Gritty mix', 'Peat soil vs gritty mix side by side.'],
+    ['Mistake 3 + fix', 7, 'body', 'A big pot with no drainage hole. Use a snug pot with a hole.', '❌ Big pot ✅ Snug + hole', 'Turning the pot over to show the hole.'],
+    ['CTA', 3, 'cta', 'Which mistake were you making? Tell me in the comments.', '', ''],
+  ] },
+  { id: 'pack-06', title: '06 · Caudex flex · The one I\'ll never sell', formatId: 'story', formatName: 'Story time', beats: [
+    ['Hook', 3, 'hook', 'This is the one plant I\'ll never sell.', 'NOT for sale 🙅', 'Reveal the caudex: lift a cloth or turn it into the light.'],
+    ['Setup', 6, 'body', 'I got this [caudex plant] [time] ago, when the trunk was [size].', '[Time] ago: [size]', 'Old photo if you have one.'],
+    ['The turn', 8, 'body', '[What almost went wrong, or what surprised you].', '', 'Close-up of the trunk texture.'],
+    ['What happened', 10, 'body', 'Now the caudex is [size] and it [what it does each season].', 'Now: [size]', 'Slow 360° around the plant.'],
+    ['Lesson', 5, 'body', 'Caudex plants teach patience. Every millimetre takes a year.', '', ''],
+    ['CTA', 3, 'cta', 'Follow to watch it grow (slowly).', '', ''],
+  ] },
+  { id: 'pack-07', title: '07 · Collector · Gymno colours, one seed batch', formatId: 'topn', formatName: 'Top N list', beats: [
+    ['Hook', 3, 'hook', '3 Gymnocalycium colours from the same seed batch.', 'Same seeds. 3 colours.', 'Three Gymnos side by side, then a cut to the seed packet or tray.'],
+    ['Item 1', 6, 'body', '[Colour or pattern 1]: [what makes it special].', '1. [colour]', 'Macro close-up.'],
+    ['Item 2', 6, 'body', '[Colour or pattern 2]: [what makes it special].', '2. [colour]', 'Macro close-up.'],
+    ['Item 3', 6, 'body', '[Colour or pattern 3]: [what makes it special].', '3. [colour]', 'Macro close-up.'],
+    ['Best item', 6, 'body', 'And this one surprised me the most: [why].', 'The surprise', 'The best one, slow rotate in good light.'],
+    ['CTA', 3, 'cta', 'Which one would you pick: 1, 2 or 3? Comment below.', '', ''],
+  ] },
+  { id: 'pack-08', title: '08 · Propagation · Seed to this', formatId: 'beforeafter', formatName: 'Before / after', beats: [
+    ['Hook', 3, 'hook', 'From seed to this: [X] years of Astrophytum.', 'Seed → [X] years', 'Flash the grown plant (the after) first.'],
+    ['Before', 4, 'body', 'It started as a seed smaller than a grain of sand.', 'Day 1', 'The seed tray or a sowing photo.'],
+    ['Process', 12, 'body', 'Seedlings, the first spines, the first repot, the first spots.', 'Month [X] · Year [X]', 'Quick cuts of progress photos.'],
+    ['After reveal', 5, 'body', 'And now it\'s [size]. [Flowering or not].', '[X] years later', 'Slow reveal in good light.'],
+    ['Key takeaway', 4, 'body', 'Patience, gritty soil, and not overwatering. That\'s it.', '', ''],
+    ['CTA', 3, 'cta', 'Follow if you want the full seed-sowing guide next.', '', ''],
+  ] },
+  { id: 'pack-09', title: '09 · Nursery · Packing an order', formatId: 'routine', formatName: 'Day in the life / routine', beats: [
+    ['Hook', 3, 'hook', 'Packing an order of [number] Gymnos, start to finish.', 'Packing [number] Gymnos 📦', 'Overhead shot of the plants lined up.'],
+    ['Moment 1', 5, 'body', '', 'Picking the plants', 'Choosing pots from the shelf.'],
+    ['Moment 2', 5, 'body', '', 'Bare root + dry roots', 'Unpotting and cleaning the roots.'],
+    ['Moment 3', 5, 'body', '', 'Wrapped so spines stay safe', 'Wrapping in paper.'],
+    ['Moment 4', 5, 'body', '', 'Boxed and labelled', 'Box closing, label on top.'],
+    ['Wrap-up', 4, 'body', 'Off to their new home in [city]. 🌵', '', 'Box on the doorstep or at the courier.'],
+    ['CTA', 3, 'cta', 'Follow to see what ships next week.', '', ''],
+  ] },
+];
+
+function loadStarterPack() {
+  const now = Date.now();
+  let added = 0;
+  STARTER_PACK.forEach((p, i) => {
+    if (scripts.some(s => s.id === p.id)) return;
+    const tipsFor = FORMATS.find(f => f.id === p.formatId);
+    scripts.push({
+      id: p.id, title: p.title, formatId: p.formatId, formatName: p.formatName, locked: false,
+      created: now, updated: now - i * 1000, // keeps the suggested order at the top of Drafts
+      beats: p.beats.map(([label, secs, kind, say, screen, shot]) => ({
+        id: uid(), label, secs, kind, say, screen, shot,
+        tip: (tipsFor && (tipsFor.beats.find(b => b.label === label) || {}).tip) || '',
+      })),
+    });
+    added++;
+  });
+  persist(); render();
+  toast(added ? `Starter pack loaded: ${added} draft${added === 1 ? '' : 's'}. Fill the [blanks], film, then lock.` : 'Starter pack is already in your scripts.');
+}
+
 const CTA_TYPES = { follow: 'Follow', save: 'Save', comment: 'Comment', share: 'Share' };
 const CTAS = [
   ['follow', 'Follow for part 2.', 'Follow for part 2, where I repot it.'],
@@ -560,10 +663,14 @@ function renderScripts() {
         scripts.length ? h('p', { class: 'muted' }, 'No scripts match your search.') : [
           h('p', { style: 'font-size:17px;font-weight:600;margin:0 0 4px' }, 'No scripts yet'),
           h('p', { class: 'muted', style: 'margin:0 0 14px' }, 'Pick a format, choose a hook, fill in the beats.'),
-          h('button', { class: 'btn primary', onclick: startNew }, 'New script')]);
+          h('div', { class: 'row', style: 'justify-content:center' },
+            h('button', { class: 'btn primary', onclick: startNew }, 'New script'),
+            h('button', { class: 'btn', onclick: loadStarterPack }, 'Load starter pack'))]);
 
   return h('div', { class: 'stack' },
     h('div', { class: 'row' }, h('h2', null, 'My scripts'), h('span', { class: 'spacer' }),
+      scripts.length && !STARTER_PACK.every(p => scripts.some(s => s.id === p.id))
+        ? h('button', { class: 'btn', onclick: loadStarterPack, title: 'Adds 9 draft scripts: a first content plan' }, 'Load starter pack') : null,
       h('button', { class: 'btn', onclick: exportAll }, 'Export'),
       h('button', { class: 'btn', onclick: () => fileInput.click() }, 'Import'), fileInput,
       h('button', { class: 'btn primary', onclick: startNew }, 'New script')),
