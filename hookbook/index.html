@@ -42,6 +42,7 @@
   .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .spacer { flex: 1; }
   .muted { color: var(--muted); }
+  a { color: var(--accent); }
   .small { font-size: 13px; }
   button.btn { font: inherit; font-size: 14px; border: 1px solid var(--line); background: var(--card); color: var(--ink);
     padding: 6px 12px; border-radius: 8px; cursor: pointer; }
@@ -593,6 +594,243 @@ const STARTER_TIPS = [
 ];
 
 /* ------------------------------------------------------------------ */
+/* Stars: content inspiration from accounts that already win.           */
+/* Each account's 15 most-viewed videos of all time (pulled 6 Dec 2026), */
+/* from captions, auto-transcripts and on-screen text. #AD = paid post.  */
+/* ------------------------------------------------------------------ */
+
+const STAR_ACCOUNTS = { krystal: '@plantswithkrystal', iplant: '@iplant.cactus' };
+const STAR_INFO = {
+  krystal: { url: 'https://www.tiktok.com/@plantswithkrystal', lang: 'English', posts: 1420,
+    vibe: 'A plant rescuer with a big personality. She buys sad plants cheap, talks to them like people, fixes them on camera and comes back months later with the glow-up. Chatty, funny, a little dramatic.' },
+  iplant: { url: 'https://www.tiktok.com/@iplant.cactus', lang: 'Indonesian (the English below is translated)', posts: 227,
+    vibe: 'An Astrophytum nursery (iPlant.id, Malang). Faceless close-ups of hands doing nursery work: grafting, pollinating, harvesting seed, sowing, repotting. Calm, practical tips as text on screen with a voiceover or just music, signed off by "MinPlant".' },
+};
+
+// [account, id, views, likes, saves, comments, secs, date, pillar, ad,
+//  hook (said or shown first), on screen, structure, tone, cta, why it works]
+const STARS = [
+  ['krystal', '7621618386044308766', 36500000, 15700, 1509, 137, 34, '2026-03-27', 'nursery', true,
+    'My new client call starts in 60 seconds, and I am hands deep in soil.', '',
+    'Time-pressure skit → the sponsor app saves the day → joke about her dog Pablo "pulling his weight" → back to a client call.',
+    'Skit, quick, playful.', 'Sponsor line: "check out QuickBooks today".',
+    'Paid reach: 36.5M views but only 15.7K likes, so the views were bought. Copy the skit idea (a busy plant business owner), not the numbers.'],
+  ['krystal', '7126554872094231850', 20600000, 2800000, 65462, 3211, 59, '2022-07-31', 'care', false,
+    'Only one thing that she needs…', 'The Lowes clearance was calling my name…',
+    'Clearance find → unpot and break up the root ball → rinse roots → deeper pot, fresh soil → "Don\'t look" while she trims the dead leaves → the new look.',
+    'Chatty, funny asides, talks to the plant.', 'None in the video. The caption: "It\'ll look worse before it gets better."',
+    'A rescue arc from a sad cheap plant to a fresh start, with a real reveal. It got 65K saves because each step teaches something.'],
+  ['krystal', '7631624346091457823', 18100000, 10800, 727, 88, 25, '2026-04-22', 'lifestyle', true,
+    'This is for the business. It\'s a tax write-off.', '',
+    'Buying more plants and calling it a business expense → "just looking… with my wallet open" → logs it in the app.',
+    'Relatable joke.', 'Sponsor.',
+    'Paid reach (10.8K likes on 18M views). The joke, "a plant business is my excuse to buy plants", is worth borrowing.'],
+  ['krystal', '7071676508812610859', 16300000, 2200000, 43460, 3624, 88, '2022-03-06', 'care', false,
+    'I got this aloe for $3! We\'re gonna rescue it.', '',
+    'Price + promise → finds the problem (two pots, soaking wet) → pulls off rotten bits ("like removing a bra") → terracotta, cactus mix, orchid bark → splits off the pups → care rules: bright indirect light, water when leaves get squishy → "Bye!"',
+    'Excited, funny, says what she is thinking.', 'None. She ends by waving the plant off to its new spot.',
+    'A price in the first line plus a rescue promise. Viewers stay to see if a $3 plant survives, and the funny lines make it shareable.'],
+  ['krystal', '7269534593181633834', 13600000, 880700, 36141, 2355, 13, '2023-08-21', 'care', false,
+    'When we say water your cactus, this is not what we mean…', 'When we say water your cactus, this is not what we mean… → Drown that hoe (just on watering day though)',
+    'Wrong way: a trickle from the tap → right way: the whole pot dunked in a bowl. Text on screen only, no talking. The full tip is in the caption (soak, then wait until bone dry).',
+    'Cheeky, meme-like.', 'None. The caption does the teaching.',
+    '13 seconds and no voice, yet 13.6M views. It busts a common myth with a cheeky punchline, and people send it to friends who drown or under-water their cactus. Proof you don\'t need to talk.'],
+  ['krystal', '7276532150009351470', 10200000, 5797, 179, 52, 30, '2023-09-09', 'showcase', true,
+    'When I found out Miniverse collectibles had plants, I knew I had to find one.', '',
+    'Unboxing a mini collectible plant set → assembling → "can\'t wait to collect them all".',
+    'Excited, toy-unboxing energy.', '"Which one is your favorite?" in the caption.',
+    'Paid (5.8K likes). Blind-box unboxing works, though: a "mystery plant box" opening is the same idea.'],
+  ['krystal', '7606007698919853342', 9300000, 1100000, 117309, 2922, 148, '2026-02-12', 'care', false,
+    'If there is green, there is something to save.', 'We leave no orchids behind here (dated 9 Oct 2025)',
+    'She picks a near-dead orchid from the store\'s rescue area → soaks it → trims roots (thin and wrinkly or mushy = cut) → cuts the spike above a closed eye → bark, clear pot → short rules → 4-month update: pink blooms, more buds than ever.',
+    'Warm, teacherly, fast cuts, short rhyming rules.', '"Proof that with extra patience and a little love, you can get yours to rebloom too."',
+    'The most saved video here: 117K saves. It\'s long (2.5 min) but every cut is a rule worth keeping ("In bloom, no fertilizer. Not in bloom, fertilizer."), and the 4-month payoff rewards watching to the end.'],
+  ['krystal', '7654274805578992926', 8700000, 18500, 1206, 234, 31, '2026-06-23', 'lifestyle', true,
+    'I "plant personed" too hard and now my summer looks like this…', 'I "plant personed" too hard and now my summer looks like this…',
+    'Montage of outdoor plant chores → "and the mosquitoes showed up too" → the sponsor product → relaxing among the pots.',
+    'Self-mocking POV, music only.', 'Sponsor.',
+    'Paid. The line "I plant-personed too hard" is a good lifestyle hook for a collection montage.'],
+  ['krystal', '7083134420785384746', 6800000, 913900, 26609, 866, 37, '2022-04-05', 'propagation', false,
+    'These avocados are not cheap, so I\'ll grow my own…', '',
+    'Pop the seed out → skin off → damp paper towel → bag → "forget about it." Four steps in under 40 seconds.',
+    'Deadpan, fast.', 'None.',
+    'An easy, almost lazy method anyone can try tonight. Short steps with no explaining.'],
+  ['krystal', '7657943496375995679', 6300000, 654800, 23970, 4673, 50, '2026-07-02', 'showcase', false,
+    'She looking a little hungry.', 'I can\'t talk right now, I\'m terrified by what my VFT does!',
+    'New Venus flytrap → feeds it live → screaming as it snaps shut → "Why do I feel bad?" → "Welcome to the family."',
+    'Raw live reaction, loud, funny.', 'None. Her question "Why do I feel bad?" fills the comments.',
+    'The most comments of her top 15 (4.7K). A real reaction plus a feeling people want to argue about.'],
+  ['krystal', '7202628907462429998', 6100000, 743900, 17048, 897, 58, '2023-02-21', 'care', false,
+    'Only one thing that she needs…', '',
+    'Re-cut of the clearance peace lily rescue → ends on "And this is her 7 months later."',
+    'Same rescue footage, new payoff.', 'The caption answers the care questions people asked.',
+    'Two hits from one rescue: post the rescue, then post it again months later with the result.'],
+  ['krystal', '7444203843987983647', 5700000, 92900, 7536, 995, 65, '2024-12-03', 'propagation', false,
+    'Now, is this magic or will it be tragic?', '@AmazingTube timelapse (stitched)',
+    'Shows another creator\'s viral seed hack → tries it herself (a face drawn on the eggshell pot) → tastes the fruit → "I\'ll be back in 7 days."',
+    'Playful, skeptical.', 'Follow along for the update.',
+    'Tests a viral hack on camera. The question hook makes people stay for the answer, and the update promise brings them back.'],
+  ['krystal', '7094675599549254958', 5300000, 693100, 60974, 2066, 42, '2022-05-07', 'care', false,
+    'Oh my gosh, thank you, it\'s so pretty!', '',
+    'Gets an orchid as a gift → tells it "You have no idea what you\'re doing, huh? Don\'t worry, I got you" → busts the "ice cubes" tag → water, light, when to cut → "Orchids should see the sun, but the sun should not see the orchid."',
+    'Sassy, warm, myth-busting.', 'None. It ends on the memorable rule.',
+    'A myth called out with attitude ("they just want you to kill your orchid") plus one rule people quote. 61K saves.'],
+  ['krystal', '7226048498607869230', 4300000, 519500, 22291, 1722, 51, '2023-04-26', 'lifestyle', false,
+    'My friends told me they had a surprise for me…', 'My friends told me they had a surprise for me…',
+    'Walk through a desert garden with plant friends → surprise: meeting a capybara → happy tears.',
+    'Pure emotion, vlog.', 'None.',
+    'Not about plants at all. Fans follow her as a person, so a real emotional moment does well.'],
+  ['krystal', '7081379644137737518', 4300000, 746200, 8643, 771, 83, '2022-04-01', 'care', false,
+    'This cactus is not happy to see me.', 'this cactus is not happy to see me',
+    'In the car with a store-bought cactus → diagnoses rot (big-box stores water too often) → cuts until the flesh is clean → sulfur fungicide → callus 3–4 days → sets it on cactus mix → "I\'d rather have a small cactus than a big one that\'s struggling."',
+    'Funny, talks to the cactus ("be nice, I\'m trying to save you").', 'None.',
+    'The plant is the character. Cutting rot is scary and satisfying to watch, and it ends on a clear lesson. Closest to your plants.'],
+
+  ['iplant', '7086297702526438683', 718800, 9821, 110, 16, 21, '2022-04-14', 'propagation', false,
+    'Grafting in slow mo', 'Micro grafting Astrophytum',
+    'Slow-motion close-ups: picking a tiny Astro seedling → slicing the rootstock → setting the seedling on the star-shaped cut → wrapping → green iPlant.id end card.',
+    'Calm, satisfying, music only.', 'Logo end card.',
+    'Their biggest video by far, with no words at all. Slow motion makes a small careful job look amazing, and most people have never seen grafting.'],
+  ['iplant', '7208126769231269146', 335000, 3911, 211, 10, 48, '2023-03-08', 'propagation', false,
+    'Don\'t throw away the rootstock if your Astro graft fails!', 'Jangan buang rootstock jika gagal grafting Astro! → Regrafting aja yuk!',
+    'A failed graft → prune side shoots (replant them, nothing wasted) → clean the cut → pick a new Astro scion → trim to the growing point → press on, tape it → check in 1–2 weeks.',
+    'Friendly voiceover ("MinPlant"), step by step.', '"Good luck."',
+    'A "don\'t throw it away" hook stops anyone who has had a graft fail, then the video gives the rescue.'],
+  ['iplant', '7255306945811270918', 210300, 3133, 422, 37, 32, '2023-07-13', 'showcase', false,
+    'Have you met this plant yet?', 'Repotting Lithops with MinPlant! → First we prepare the pot',
+    'A pot made by a local potter (tagged) → drainage layer → akadama → wet the mix → arrange lithops one by one → finished pattern.',
+    'Satisfying, ASMR-ish voiceover.', '"What do you think of the result? Tell me in the comments."',
+    'Their most saved video (422). Arranging plants into a pattern is satisfying to watch, and asking for an opinion gets comments.'],
+  ['iplant', '7081857444598598939', 202200, 3010, 97, 20, 19, '2022-04-02', 'propagation', false,
+    'Time to grow more Astros!', '',
+    'Ripe seed pod on an Astro → pinch it off → "really easy, just shake it" → seeds out → dry before sowing.',
+    'Short, cheerful.', 'None.',
+    '19 seconds of something viewers didn\'t know a cactus does (makes seed pods), shown up close.'],
+  ['iplant', '7208509793793789211', 110100, 673, 46, 2, 19, '2023-03-09', 'propagation', false,
+    'Anyone not know how to collect Astro pollen?', 'How to collect Astro cactus pollen',
+    'Brush + small container → dust the pollen off the flower → airtight jar → fridge, lasts 3 months.',
+    'Quick voiceover tip.', '"Good luck."',
+    'One niche, specific skill shown in 19 seconds. Collectors save it.'],
+  ['iplant', '7527912972602117432', 83300, 2297, 54, 29, 17, '2025-07-17', 'nursery', false,
+    'I\'m the owner. I think today we can repot 1,000 Astros.', 'Saya owner → Menurut saya hari ini → Repotting 1000 Astro',
+    'Role-chain meme: the owner promises 1,000 → the head of the garden says 100 trays → the repotting team stares → "I think those two are crazy."',
+    'Face on camera, deadpan workplace comedy.', 'Caption question: "How many Astros do you usually repot in a day?"',
+    'Their only top video with faces, and the most recent (2025). A trending meme set in the nursery shows the scale of the place and the team\'s humor.'],
+  ['iplant', '7209998367022255387', 76200, 841, 275, 28, 29, '2023-03-13', 'care', false,
+    'Your Astro never flowers?', 'Astro gak pernah berbunga? → 3 tips agar Astro rajin berbunga',
+    'Opens on a sea of blooming Astros → tip 1: as much direct sun as possible → tip 2: keep it between 4 and 45 °C → tip 3: slow-release fertilizer high in phosphorus → full version on YouTube.',
+    'Friendly list, voiceover.', 'Points to the full YouTube video.',
+    'Names a common frustration in the first frame and shows the dream result at the same time. 275 saves.'],
+  ['iplant', '7102763437737970970', 54300, 1349, 147, 17, 33, '2022-05-28', 'propagation', false,
+    'Why is learning to graft cactus worth it?', 'TUTORIAL · Grafting Astro',
+    'Cut the prepared rootstock (Myrtillocactus) → stick the scion on → do the same with the rest → keep out of harsh sun for the first week. Text steps over music.',
+    'Silent tutorial, step captions.', 'None.',
+    'A clean tutorial people can follow with the sound off.'],
+  ['iplant', '7085596537337761051', 53400, 785, 16, 4, 29, '2022-04-12', 'propagation', false,
+    'Harvested it, now what?', 'Comment: "Is there a post on how to process the seeds after picking?" → Abis panen, diapain? → Kupas dulu keluarin isinya 😂',
+    'Replies to a viewer comment shown on screen → peel the pod → sieve the seeds clean → seeds ready.',
+    'Reply to a comment, music only.', 'None.',
+    'Answers a real viewer question, so it feels made for them, and it invites more questions.'],
+  ['iplant', '7257866928004304134', 32500, 974, 72, 16, 35, '2023-07-20', 'care', false,
+    'Too lazy to repot your seedlings?', 'Mager repotting semaian? → Old pot to new pot → Lopsided → With repotting → And happy',
+    'A crowded pot of seedlings → separate them → each goes into its own pot → "lopsided → with repotting → and happy".',
+    'Word-by-word captions, cute.', 'None.',
+    'Calls out the viewer\'s laziness in a fun way, then shows how much better the plants look.'],
+  ['iplant', '7132818404397878555', 30200, 345, 135, 14, 52, '2022-08-17', 'propagation', false,
+    'Have you ever grafted a cactus successfully?', 'Grafting tutorial',
+    'Rootstock choice (Myrtillo or Jusbertii, or dragon fruit) → cut straight, a longer rootstock grows faster → press on and tape → green end card: "Like & Share".',
+    'Silent tutorial, step captions.', '"Like & Share" end card.',
+    'A detailed reference people bookmark: 135 saves on 30K views.'],
+  ['iplant', '7084068405258603803', 21800, 177, 38, 3, 23, '2022-04-08', 'care', false,
+    'First aid for a rotting cactus', 'Penanganan pertama pada kaktus yang busuk',
+    'Holds up a rotting Astro → cut away all the rot → fungicide or bactericide on the cut → wait until completely dry → replant.',
+    'Short voiceover.', 'Caption: "Hope this never happens to your cactus, bestie 😭"',
+    'Shocking visual first (a rotted-out Astro), then a fix.'],
+  ['iplant', '7087523983884602650', 20800, 115, 3, 2, 9, '2022-04-17', 'propagation', false,
+    'So you harvest more Astro seeds!', '',
+    'Tweezers carry pollen into a flower → label the cross with a tag. 9 seconds.',
+    'Music only.', 'None.',
+    'Tiny and fast, but too short to teach. Works better as part of a series.'],
+  ['iplant', '7261973427697863941', 14000, 253, 65, 13, 44, '2023-07-31', 'nursery', false,
+    'Shade net or insect net: what\'s each one for?', 'Paranet / insectnet fungsinya apa?',
+    'Compares two greenhouse nets: shade net cuts light to about 70% and lowers heat; insect net keeps most light → don\'t forget airflow.',
+    'Explainer voiceover.', 'None.',
+    'Nursery know-how for serious growers.'],
+  ['iplant', '7313547087457570054', 13800, 178, 41, 1, 42, '2023-12-17', 'propagation', false,
+    'Just harvested Astro seeds but not sure how to sow them?', 'How to sowing',
+    'Wet the mix → sprinkle the seeds → cover with a lid → rows and rows of domed cups.',
+    'Music only, step shots.', 'None.',
+    'Ends on a satisfying shot of rows of sown cups.'],
+].map(([acc, id, views, likes, saves, comments, secs, date, pillar, ad, hook, screen, structure, tone, cta, why]) =>
+  ({ acc, id, views, likes, saves, comments, secs, date, pillar, ad, hook, screen, structure, tone, cta, why }));
+
+const STAR_PATTERNS = [
+  ['Ignore the #AD numbers.', 'Krystal\'s #1, #3, #6 and #8 are paid posts: millions of views but 0.2% likes or less, so the reach was bought. Most of her organic hits get 10–17% likes. Learn from the organic ones.'],
+  ['The rescue arc is the winner.', '5 of Krystal\'s 11 organic hits are rescues: a sad, cheap plant → reveal the rot → fix it on camera → the after. Say the price or the state in line one ("I got this aloe for $3").'],
+  ['Post the update later.', 'The peace lily "7 months later" and the orchid "4 months later" gave her a second hit from the same plant. Film every rescue, then post the payoff later.'],
+  ['Make the plant a character.', '"This cactus is not happy to see me", "You have no idea what you\'re doing, huh?", "Don\'t look." Talking to the plant turns a tutorial into a story.'],
+  ['Bust one popular myth.', 'Ice cubes for orchids, a trickle of water for cactus. Say the wrong tip out loud, then show the right way. Her 13-second text-only myth video got 13.6M views.'],
+  ['Short rules get saved.', '"Orchids should see the sun, but the sun should not see the orchid." "In bloom, no fertilizer." Her most saved videos are full of rules like these.'],
+  ['You don\'t have to talk.', 'iplant\'s best (719K) is 21 seconds of slow-motion grafting set to music. Close-up, satisfying, and nobody has seen it before. Text on screen does the rest.'],
+  ['Put the pain on the first frame.', '"Astro never flowers?", "Too lazy to repot seedlings?", "Don\'t throw away your rootstock!" A question or warning as big text over the dream result.'],
+  ['Show the nursery scale.', 'Rows of domed seed cups, trays of Astros, "repot 1,000 today". Scale makes you look like the expert people buy from.'],
+  ['What\'s working now (2025–26).', 'Krystal\'s newest organic hits are longer (50–150s) and built on story and live reaction. iplant\'s newest hit is a face-on meme with the team. Faces and personality are rising, and faceless tips peaked in 2022–23.'],
+];
+
+const STAR_FIT = [
+  ['Astrophytum', 'Copy iplant\'s playbook as a series: pollinate → seed pod → harvest → sow → first repot → graft. Each step is one short video. Add a slow-motion grafting clip, and "Astro never flowers? 3 tips" for care.'],
+  ['Gymnocalycium', 'Do a Krystal-style rescue: a cheap, rotting or stretched Gymno, "This Gymno is not happy to see me", cut the rot, callus, re-root, then "3 months later". Variegated Gymnos make a strong reveal.'],
+  ['Greenovia', 'A text-only myth video like "Drown that hoe": "When your Greenovia closes into a rose in summer, it\'s not dying" → it is dormant, so stop watering. 10–15 seconds, cheeky caption, full tip in the caption.'],
+  ['Caudex (flex)', 'Treat it like the flytrap: a raw first-reaction video (unboxing or first bloom). Asking a question people will argue about fills the comments. Not for sale, so it\'s for reach only.'],
+  ['Behind the nursery', 'The role-chain meme: "I\'m the owner, I think today we can repot 1,000 Astros" → the team reacts. Then rows-of-seedlings scale shots.'],
+];
+
+// Hooks pulled from the Stars, added to the Hooks library.
+const STAR_HOOKS = [
+  ['story', 'I got this [plant] for [price]. We\'re gonna rescue it.', 'I got this Gymno for $3. We\'re gonna rescue it.', '@plantswithkrystal'],
+  ['pov', 'This [plant] is not happy to see me.', 'This Astrophytum is not happy to see me.', '@plantswithkrystal'],
+  ['contrarian', 'When we say [care step] your [plant], this is not what we mean…', 'When we say water your cactus, this is not what we mean…', '@plantswithkrystal'],
+  ['result', 'If there is green, there is something to save.', 'If there is green, there is something to save. Look at this Gymno.', '@plantswithkrystal'],
+  ['curiosity', 'Is this [hack] magic, or will it be tragic?', 'Is this eggshell seed hack magic, or will it be tragic?', '@plantswithkrystal'],
+  ['question', 'Your [plant] never [does thing]? [N] tips.', 'Your Astro never flowers? 3 tips.', '@iplant.cactus'],
+  ['mistake', 'Don\'t throw away your [thing] if [it failed].', 'Don\'t throw away your rootstock if the graft failed.', '@iplant.cactus'],
+  ['pov', 'I\'m the owner, and I think today we can [huge task].', 'I\'m the owner, and I think today we can repot 1,000 Astros.', '@iplant.cactus'],
+];
+
+// Formats pulled from the Stars, added to the Formats library.
+const STAR_FORMATS = [
+  { id: 'rescue', name: 'Rescue arc (Stars)', desc: 'A sad, cheap plant saved on camera. Krystal\'s top organic format.', beats: [
+    HOOK('Price or state in line one: "I got this [plant] for [price]. We\'re gonna rescue it."'),
+    B('The find', 4, 'Show how bad it is and where it came from. Talk to the plant.'),
+    B('Unpot + reveal', 8, 'Pull it out and show the rot or the roots. React honestly.'),
+    B('Fix', 12, 'Cut, dry, new mix, new pot. Quick cuts, one line per step.'),
+    B('Care rule', 5, 'One short rule they will remember and save.'),
+    B('See you later', 3, '"I\'ll be back in [time]." Then post the update as its own video.'),
+    CTA('Ask them to follow for the update.') ] },
+  { id: 'textmyth', name: 'Text-only myth (Stars)', desc: 'No talking, 10–15s. Wrong way, then a cheeky right way. Full tip in the caption.', beats: [
+    HOOK('On screen: "When we say [care step] your [plant], this is not what we mean…" Show the wrong way.'),
+    B('Right way', 6, 'The punchline in big text, showing the right way. Use a trending sound.'),
+    CTA('Write the full care tip in the caption and ask them to save it.') ] },
+  { id: 'process', name: 'Satisfying process (Stars)', desc: 'Close-up nursery work set to music. iplant\'s top format.', beats: [
+    HOOK('First frame: a big question in text ("Astro never flowers?") or something rarely seen, like slow-mo grafting.'),
+    B('Close-up 1', 5, 'Hands only, very close, one step, short caption.'),
+    B('Close-up 2', 5, 'Slow motion on the most satisfying moment.'),
+    B('Close-up 3', 5, ''),
+    B('Scale shot', 4, 'Pull back to rows of plants, trays or seed cups.'),
+    CTA('End card with your name: "Like & share" or "Follow for part 2".') ] },
+  { id: 'update', name: 'Glow-up update (Stars)', desc: 'Revisit an old rescue months later. A second hit from the same plant.', beats: [
+    HOOK('Flash the "before" with the date: "[time] ago this [plant] was dying."'),
+    B('Then', 8, 'Reuse your old rescue footage, fast.'),
+    B('The wait', 3, 'A beat of time passing.'),
+    B('Now', 6, 'The reveal. Slow down and get close.'),
+    B('What worked', 5, 'The one or two things that made the difference.'),
+    CTA('Ask them to share their own rescue in the comments.') ] },
+];
+
+HOOKS.push(...STAR_HOOKS.map(([type, text, example, from], i) => ({ id: 'hs' + i, type, text, example, from })));
+FORMATS.push(...STAR_FORMATS);
+
+/* ------------------------------------------------------------------ */
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -1052,9 +1290,9 @@ function filterItems(items, query, type) {
 /* ---- Library ---- */
 
 function renderLibrary() {
-  const tabs = [['bank', `Content bank (${CONTENT_BANK.length})`], ['hooks', `Hooks (${HOOKS.length})`], ['formats', `Formats (${FORMATS.length})`],
+  const tabs = [['bank', `Content bank (${CONTENT_BANK.length})`], ['stars', `Stars (${STARS.length})`], ['hooks', `Hooks (${HOOKS.length})`], ['formats', `Formats (${FORMATS.length})`],
     ['ctas', `CTAs (${CTAS.length})`], ['starters', `Discussion starters (${STARTERS.length})`]];
-  const types = { hooks: HOOK_TYPES, ctas: CTA_TYPES, starters: STARTER_TYPES }[lib.tab];
+  const types = { hooks: HOOK_TYPES, ctas: CTA_TYPES, starters: STARTER_TYPES, stars: STAR_ACCOUNTS }[lib.tab];
   const setTab = t => { lib = { tab: t, query: '', type: 'all', pillar: 'all', plant: 'all', format: 'all' }; render(); };
 
   const list = h('div', { class: 'stack' });
@@ -1068,6 +1306,14 @@ function renderLibrary() {
         (!q || JSON.stringify([it.title, it.beats]).toLowerCase().includes(q)));
       count.textContent = `${shown.length} of ${CONTENT_BANK.length} · ${CONTENT_BANK.filter(bankUsed).length} used`;
       nodes = shown.map(bankItem);
+    } else if (lib.tab === 'stars') {
+      const q = lib.query.trim().toLowerCase();
+      const accs = Object.keys(STAR_ACCOUNTS).filter(a => lib.type === 'all' || lib.type === a);
+      nodes = accs.flatMap(a => {
+        const vids = STARS.filter(v => v.acc === a && (lib.pillar === 'all' || v.pillar === lib.pillar) &&
+          (!q || JSON.stringify(v).toLowerCase().includes(q)));
+        return vids.length ? [starAccountHead(a), ...vids.map(v => starItem(v, STARS.filter(x => x.acc === a).indexOf(v) + 1))] : [];
+      });
     } else if (lib.tab === 'formats') {
       const q = lib.query.trim().toLowerCase();
       nodes = FORMATS.filter(f => !q || JSON.stringify(f).toLowerCase().includes(q)).map(formatItem);
@@ -1084,6 +1330,7 @@ function renderLibrary() {
     bank: 'Ready-to-film scripts for your plants. Preview one, then "Use this" to copy it into Drafts, fill the [blanks], film, lock, publish. ✓ marks the ones you already used.',
     formats: 'Video structures. Each beat has a tip and a rough length.',
     ctas: 'The closing ask. One clear action with a reason.',
+    stars: 'Content inspiration: the 15 most-viewed videos of two accounts that already win, broken down into hook, on-screen text, structure, tone and CTA. Read the patterns, then "Use this hook" to start a draft. The best hooks and formats from here are also in Hooks and Formats, tagged ★ Stars.',
     starters: 'Short posts to start a discussion in a Facebook group, WhatsApp group or channel. Fill in the blanks, then copy, and post it with a photo of your own plant. On a WhatsApp channel people can only react or vote, so use the React / poll ones there.',
   }[lib.tab];
 
@@ -1095,9 +1342,20 @@ function renderLibrary() {
       h('summary', { style: 'cursor:pointer;font-weight:600' }, 'What gets a group talking'),
       h('ul', { style: 'margin:8px 0 0;padding-left:20px' }, STARTER_TIPS.map(([head, body]) =>
         h('li', null, h('strong', null, head), ' ', h('span', { class: 'muted' }, body))))) : null,
+    lib.tab === 'stars' ? [
+      h('details', { class: 'card', open: true },
+        h('summary', { style: 'cursor:pointer;font-weight:600' }, 'Patterns that work'),
+        h('ul', { style: 'margin:8px 0 0;padding-left:20px' }, STAR_PATTERNS.map(([head, body]) =>
+          h('li', { style: 'margin-bottom:4px' }, h('strong', null, head), ' ', h('span', { class: 'muted' }, body))))),
+      h('details', { class: 'card' },
+        h('summary', { style: 'cursor:pointer;font-weight:600' }, 'What fits Gymno / Astro / Greenovia'),
+        h('ul', { style: 'margin:8px 0 0;padding-left:20px' }, STAR_FIT.map(([head, body]) =>
+          h('li', { style: 'margin-bottom:4px' }, h('strong', null, head + ':'), ' ', h('span', { class: 'muted' }, body)))))] : null,
     h('input', { class: 'text', placeholder: 'Search…', value: lib.query, oninput: e => { lib.query = e.target.value; drawList(); } }),
     types ? h('div', { class: 'chips' }, [['all', 'All'], ...Object.entries(types)].map(([k, label]) =>
       h('button', { class: lib.type === k ? 'on' : '', onclick: () => { lib.type = k; render(); } }, label))) : null,
+    lib.tab === 'stars' ? h('div', { class: 'chips' }, [['all', 'All pillars'], ...Object.entries(PILLARS)].map(([k, label]) =>
+      h('button', { class: lib.pillar === k ? 'on' : '', onclick: () => { lib.pillar = k; render(); } }, label))) : null,
     lib.tab === 'bank' ? [
       h('div', { class: 'chips' }, [['all', 'All pillars'], ...Object.entries(PILLARS)].map(([k, label]) =>
         h('button', { class: lib.pillar === k ? 'on' : '', onclick: () => { lib.pillar = k; render(); } }, label))),
@@ -1145,9 +1403,44 @@ function libItem(it, kind, types) {
   return h('div', { class: 'card stack' },
     h('div', { class: 'row', style: 'align-items:flex-start' },
       h('div', { class: 'item-text', style: 'flex:1' }, withBlanks(it.text)),
+      it.from ? h('span', { class: 'tag', title: 'From ' + it.from }, '★ Stars') : null,
       h('span', { class: 'tag' }, types[it.type]),
       h('button', { class: 'btn', onclick: () => { pending = { kind, text: it.text }; current = null; go('build'); } }, 'Use this')),
     h('div', { class: 'example' }, 'e.g. ' + it.example));
+}
+
+function shortNum(n) {
+  return n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K' : String(n);
+}
+
+function starAccountHead(a) {
+  const info = STAR_INFO[a];
+  return h('div', { class: 'card stack' },
+    h('div', { class: 'row' }, h('strong', null, STAR_ACCOUNTS[a]), h('span', { class: 'tag' }, info.lang),
+      h('span', { class: 'tag' }, info.posts + ' posts'), h('span', { class: 'spacer' }),
+      h('a', { class: 'small', href: info.url, target: '_blank', rel: 'noopener' }, 'Open on TikTok ↗')),
+    h('div', { class: 'muted small' }, info.vibe));
+}
+
+function starItem(v, rank) {
+  const row = (label, text) => text ? h('div', { class: 'small' }, h('strong', null, label + ': '), h('span', { class: 'muted' }, text)) : null;
+  return h('div', { class: 'card stack' },
+    h('div', { class: 'row', style: 'align-items:flex-start' },
+      h('div', { style: 'flex:1;min-width:0' },
+        h('strong', null, `#${rank} · ${shortNum(v.views)} views`),
+        h('div', { class: 'item-text', style: 'margin-top:2px' }, '“', v.hook, '”')),
+      h('button', { class: 'btn', onclick: () => { pending = { kind: 'hook', text: v.hook }; current = null; go('build'); } }, 'Use this hook')),
+    h('div', { class: 'row' },
+      v.ad ? h('span', { class: 'tag', title: 'Paid post: views were bought' }, '#AD') : null,
+      h('span', { class: 'tag' }, PILLARS[v.pillar] || v.pillar),
+      h('span', { class: 'tag' }, `${v.secs}s`), h('span', { class: 'tag' }, v.date),
+      h('span', { class: 'tag' }, `♥ ${shortNum(v.likes)}`), h('span', { class: 'tag' }, `🔖 ${shortNum(v.saves)}`),
+      h('span', { class: 'tag' }, `💬 ${shortNum(v.comments)}`)),
+    row('Why it works', v.why),
+    h('details', null, h('summary', { class: 'muted small', style: 'cursor:pointer' }, 'Breakdown'),
+      h('div', { class: 'stack', style: 'margin-top:8px;gap:4px' },
+        row('On screen', v.screen), row('Structure', v.structure), row('Tone', v.tone), row('CTA', v.cta),
+        h('a', { class: 'small', href: `${STAR_INFO[v.acc].url}/video/${v.id}`, target: '_blank', rel: 'noopener' }, 'Watch on TikTok ↗'))));
 }
 
 function formatItem(f) {
