@@ -70,6 +70,13 @@
   .script-row:hover { border-color: var(--muted); }
   .script-row .title { font-weight: 600; }
   .empty { text-align: center; padding: 40px 16px; }
+  .section-label { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-top: 8px; }
+
+  /* Read view */
+  .locked-tag { display: inline-block; font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 1px 10px; }
+  .read-say { font-size: 20px; line-height: 1.45; margin: 8px 0 0 32px; white-space: pre-wrap; }
+  .read-extra { margin: 6px 0 0 32px; font-size: 14px; color: var(--muted); white-space: pre-wrap; }
+  .read-key { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin-right: 8px; }
 
   /* Editor */
   .title-input { font-size: 20px; font-weight: 700; border-color: transparent; background: none; padding-left: 0; }
@@ -111,7 +118,7 @@
   .toast.show { opacity: 1; }
   @media (max-width: 600px) {
     .field { grid-template-columns: 1fr; gap: 2px; } .field label { padding-top: 0; }
-    .fields, .tip, .pick { margin-left: 0; }
+    .fields, .tip, .pick, .read-say, .read-extra { margin-left: 0; }
   }
 </style>
 </head>
@@ -443,8 +450,8 @@ let saveTimer;
 function persist() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    try { localStorage.setItem(KEY, JSON.stringify(scripts)); }
-    catch (e) { toast('Could not save: browser storage is blocked or full. Export a backup.'); }
+    try { localStorage.setItem(KEY, JSON.stringify(scripts)); setSaved('Saved ✓'); }
+    catch (e) { setSaved('Not saved'); toast('Could not save: browser storage is blocked or full. Export a backup.'); }
   }, 250);
 }
 
@@ -465,8 +472,10 @@ function go(v) { view = v; render(); window.scrollTo(0, 0); }
 function touch() {
   current.updated = Date.now();
   if (!scripts.includes(current)) scripts.unshift(current);
+  setSaved('Saving…');
   persist();
 }
+function setSaved(text) { const el = $('#saved'); if (el) el.textContent = text; }
 
 function newScript(format) {
   const now = Date.now();
@@ -522,7 +531,7 @@ function render() {
   renderTabs();
   const app = $('#app');
   if (view === 'scripts') app.replaceChildren(renderScripts());
-  else if (view === 'build') app.replaceChildren(current ? renderEditor() : renderFormatPicker());
+  else if (view === 'build') app.replaceChildren(!current ? renderFormatPicker() : current.locked ? renderReadView() : renderEditor());
   else app.replaceChildren(renderLibrary());
   app.querySelectorAll('textarea').forEach(autoGrow);
 }
@@ -535,13 +544,18 @@ function renderScripts() {
   const shown = q ? sorted.filter(s => JSON.stringify([s.title, s.formatName, s.beats]).toLowerCase().includes(q)) : sorted;
   const fileInput = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none', onchange: e => importFile(e.target.files[0]) });
 
-  const list = shown.length
-    ? h('div', { class: 'stack' }, shown.map(s => h('div', { class: 'card script-row', onclick: () => { current = s; go('build'); } },
+  const row = s => h('div', { class: 'card script-row', onclick: () => { current = s; go('build'); } },
         h('div', { style: 'flex:1;min-width:0' },
-          h('div', { class: 'title' }, displayTitle(s)),
+          h('div', { class: 'title' }, s.locked ? '🔒 ' : '', displayTitle(s)),
           h('div', { class: 'muted small' }, `${s.formatName} · ${s.beats.length} beats · ~${totalSecs(s)}s · edited ${ago(s.updated)}`)),
         h('button', { class: 'btn ghost', title: 'Duplicate', onclick: e => { e.stopPropagation(); duplicate(s); } }, 'Duplicate'),
-        h('button', { class: 'btn ghost danger', title: 'Delete', onclick: e => { e.stopPropagation(); removeScript(s); } }, 'Delete'))))
+        h('button', { class: 'btn ghost danger', title: 'Delete', onclick: e => { e.stopPropagation(); removeScript(s); } }, 'Delete'));
+  const finished = shown.filter(s => s.locked), drafts = shown.filter(s => !s.locked);
+  const section = (label, items) => items.length ? h('div', { class: 'stack' },
+    h('div', { class: 'section-label' }, `${label} (${items.length})`), items.map(row)) : null;
+
+  const list = shown.length
+    ? h('div', { class: 'stack' }, section('🔒 Finished: ready to film', finished), section('Drafts', drafts))
     : h('div', { class: 'card empty' },
         scripts.length ? h('p', { class: 'muted' }, 'No scripts match your search.') : [
           h('p', { style: 'font-size:17px;font-weight:600;margin:0 0 4px' }, 'No scripts yet'),
@@ -564,7 +578,7 @@ function startNew() { current = null; pending = null; go('build'); }
 function duplicate(s) {
   const now = Date.now();
   const copy = JSON.parse(JSON.stringify(s));
-  Object.assign(copy, { id: uid(), title: displayTitle(s) + ' (copy)', created: now, updated: now });
+  Object.assign(copy, { id: uid(), title: displayTitle(s) + ' (copy)', created: now, updated: now, locked: false });
   copy.beats.forEach(b => { b.id = uid(); });
   scripts.unshift(copy); persist(); render(); toast('Duplicated');
 }
@@ -601,7 +615,7 @@ function importFile(file) {
     for (const raw of incoming.filter(isScript)) {
       const s = {
         id: raw.id, title: String(raw.title || ''), formatId: String(raw.formatId || 'blank'), formatName: String(raw.formatName || 'Script'),
-        created: Number(raw.created) || Date.now(), updated: Number(raw.updated) || Date.now(),
+        created: Number(raw.created) || Date.now(), updated: Number(raw.updated) || Date.now(), locked: raw.locked === true,
         beats: raw.beats.map(b => ({ id: String(b.id || uid()), label: String(b.label || 'Beat'), tip: String(b.tip || ''),
           secs: Number(b.secs) || 0, kind: ['hook', 'cta'].includes(b.kind) ? b.kind : 'body',
           say: String(b.say || ''), screen: String(b.screen || ''), shot: String(b.shot || '') })),
@@ -633,6 +647,38 @@ function renderFormatPicker() {
     h('div', { class: 'grid' }, [...FORMATS, BLANK_FORMAT].map(card)));
 }
 
+/* ---- Build: read view (finished, locked scripts) ---- */
+
+async function copyScript(s) {
+  const ok = await copyText(scriptText(s));
+  const blanks = countBlanks(...s.beats.flatMap(b => [b.say, b.screen, b.shot]));
+  if (!ok) toast('Copy failed. Select the text manually.');
+  else toast(blanks ? `Copied. ${blanks} blank${blanks === 1 ? '' : 's'} still unfilled.` : 'Copied to clipboard');
+}
+
+function renderReadView() {
+  const s = current;
+  let t = 0;
+  return h('div', { class: 'stack' },
+    h('div', { class: 'row', style: 'align-items:flex-start' },
+      h('div', { style: 'flex:1;min-width:220px' },
+        h('div', { class: 'locked-tag' }, '🔒 Finished: ready to film'),
+        h('h2', { style: 'margin-top:4px' }, displayTitle(s)),
+        h('div', { class: 'muted small' }, `${s.formatName} · ${s.beats.length} beats · ~${totalSecs(s)}s`)),
+      h('button', { class: 'btn', onclick: () => go('scripts') }, 'All scripts'),
+      h('button', { class: 'btn', onclick: () => { s.locked = false; touch(); render(); toast('Unlocked. Back in Drafts.'); } }, 'Unlock to edit'),
+      h('button', { class: 'btn primary', onclick: () => copyScript(s) }, 'Copy script')),
+    s.beats.map((b, i) => {
+      const secs = Number(b.secs) || 0, start = t; t += secs;
+      return h('div', { class: 'card read-beat' },
+        h('div', { class: 'beat-head' }, h('span', { class: 'beat-num' }, i + 1),
+          h('strong', { style: 'flex:1' }, b.label || 'Beat'), h('span', { class: 'timing' }, `${start}–${start + secs}s`)),
+        b.say.trim() ? h('div', { class: 'read-say' }, withBlanks(b.say.trim())) : h('div', { class: 'read-say muted' }, '(nothing to say)'),
+        b.screen.trim() ? h('div', { class: 'read-extra' }, h('span', { class: 'read-key' }, 'On screen'), withBlanks(b.screen.trim())) : null,
+        b.shot.trim() ? h('div', { class: 'read-extra' }, h('span', { class: 'read-key' }, 'Shot'), withBlanks(b.shot.trim())) : null);
+    }));
+}
+
 /* ---- Build: editor ---- */
 
 function renderEditor() {
@@ -650,11 +696,10 @@ function renderEditor() {
 
   s.beats.forEach((b, i) => beatsBox.append(beatCard(s, b, i, updateMeta, rerender)));
 
-  const copy = async () => {
-    const ok = await copyText(scriptText(s));
+  const finish = () => {
     const blanks = countBlanks(...s.beats.flatMap(b => [b.say, b.screen, b.shot]));
-    if (!ok) toast('Copy failed. Select the text manually.');
-    else toast(blanks ? `Copied. ${blanks} blank${blanks === 1 ? '' : 's'} still unfilled.` : 'Copied to clipboard');
+    if (blanks && !confirm(`${blanks} blank${blanks === 1 ? ' is' : 's are'} still unfilled. Finish and lock anyway?`)) return;
+    s.locked = true; touch(); render(); window.scrollTo(0, 0); toast('Finished and locked');
   };
 
   const el = h('div', { class: 'stack' },
@@ -662,10 +707,11 @@ function renderEditor() {
       h('div', { style: 'flex:1;min-width:220px' },
         h('input', { class: 'text title-input', placeholder: 'Untitled script', value: s.title,
           oninput: e => { s.title = e.target.value; touch(); } }),
-        meta),
+        h('div', { class: 'row' }, meta, h('span', { id: 'saved', class: 'muted small' }, scripts.includes(s) ? 'Saved ✓' : ''))),
       h('button', { class: 'btn', onclick: () => go('scripts') }, 'All scripts'),
       h('button', { class: 'btn', onclick: startNew }, 'New'),
-      h('button', { class: 'btn primary', onclick: copy }, 'Copy script')),
+      h('button', { class: 'btn', onclick: () => copyScript(s) }, 'Copy script'),
+      h('button', { class: 'btn primary', onclick: finish }, '🔒 Finish & lock')),
     beatsBox,
     h('div', { class: 'row' },
       h('button', { class: 'btn', onclick: () => {
