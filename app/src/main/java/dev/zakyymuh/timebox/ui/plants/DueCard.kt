@@ -1,5 +1,7 @@
 package dev.zakyymuh.timebox.ui.plants
 
+import dev.zakyymuh.timebox.ui.icons.Glyph
+import dev.zakyymuh.timebox.ui.icons.Glyphs
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -72,8 +74,8 @@ private val UNDER = 76.dp
 private val shortDate = DateTimeFormatter.ofPattern("EEE d MMM")
 
 /**
- * A plant that needs water today. The big 💧 sits half off the card's bottom edge. Tapping
- * it floods the card darker green from top to bottom, turns the drop into a ✓, and after a
+ * A plant that needs water today. The big drop sits half off the card's bottom edge. Tapping
+ * it floods the card darker green from top to bottom, turns the drop into a check, and after a
  * moment [onSettled] lets the card go. "Still moist" asks when instead.
  */
 @Composable
@@ -192,11 +194,7 @@ internal fun DueCard(
                 .clickable(enabled = !watered, onClick = onWater)
                 .semantics { contentDescription = if (watered) "Watered" else "I watered ${row.plant.name}" },
         ) {
-            Text(
-                if (t > 0.5f) "✓" else "💧",
-                style = MaterialTheme.typography.headlineMedium,
-                color = Color.White,
-            )
+            Glyph(if (t > 0.5f) Glyphs.Check else Glyphs.Water, tint = Color.White, size = 32.dp)
         }
         Text(
             if (watered) "Watered" else "I watered it",
@@ -237,17 +235,17 @@ internal fun MoistDialog(row: PlantRow, today: LocalDate, onSet: (Int) -> Unit, 
                 .padding(20.dp),
         ) {
             Box(Modifier.fillMaxWidth()) {
-                Text(
-                    "×",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = Fresh.InkSoft,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onDismiss)
-                        .semantics { contentDescription = "Close" }
-                        .padding(horizontal = 10.dp, vertical = 2.dp),
-                )
+                        .semantics { contentDescription = "Close" },
+                ) {
+                    Glyph(Glyphs.Close, tint = Fresh.InkSoft)
+                }
             }
             Text("Still moist", style = MaterialTheme.typography.headlineSmall, color = Fresh.Ink)
             Text(

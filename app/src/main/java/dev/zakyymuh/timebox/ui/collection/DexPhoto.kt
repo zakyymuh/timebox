@@ -1,5 +1,8 @@
 package dev.zakyymuh.timebox.ui.collection
 
+import dev.zakyymuh.timebox.ui.icons.Glyph
+import dev.zakyymuh.timebox.ui.icons.Glyphs
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -76,12 +79,11 @@ fun DexPhoto(
                 modifier = Modifier.matchParentSize().alpha(if (wished) 0.55f else 1f),
             )
         } else if (photo == null) {
-            Text(
-                text = if (wished) "?" else "🪴",
-                fontSize = emojiSize,
-                color = Fresh.InkSoft,
-                modifier = Modifier.alpha(if (wished) 0.5f else 1f),
-            )
+            if (wished) {
+                Text(text = "?", fontSize = emojiSize, color = Fresh.InkSoft, modifier = Modifier.alpha(0.5f))
+            } else {
+                Glyph(Glyphs.Plant, tint = Fresh.InkSoft, size = emojiSize.value.dp)
+            }
         }
     }
     if (holding && photo != null) PeekDialog(photo, wished, onDismiss = { holding = false })

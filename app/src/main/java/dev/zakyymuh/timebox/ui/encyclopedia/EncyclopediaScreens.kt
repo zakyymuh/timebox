@@ -1,5 +1,7 @@
 package dev.zakyymuh.timebox.ui.encyclopedia
 
+import dev.zakyymuh.timebox.ui.icons.Glyph
+import dev.zakyymuh.timebox.ui.icons.Glyphs
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -64,7 +66,7 @@ private fun EntryCards(entries: List<PlantInfo>, onOpen: (String) -> Unit) {
                         )
                     }
                     Spacer(Modifier.width(12.dp))
-                    Text("→", style = MaterialTheme.typography.titleMedium, color = Fresh.InkSoft)
+                    Glyph(Glyphs.Forward, tint = Fresh.InkSoft)
                 }
             }
         }
@@ -89,8 +91,8 @@ fun EntryScreen(id: String, onBack: () -> Unit) {
             modifier = Modifier.padding(top = 14.dp),
         )
 
-        CareCard("☀️  Sun", entry.sun)
-        CareCard("💧  Water", entry.water)
+        CareCard(Glyphs.Light, "Sun", entry.sun)
+        CareCard(Glyphs.Water, "Water", entry.water)
 
         if (entry.tips.isNotEmpty()) {
             SectionTitle("Care tips")
@@ -106,10 +108,10 @@ fun EntryScreen(id: String, onBack: () -> Unit) {
             }
         }
         SectionTitle("Fun facts")
-        entry.funFacts.forEach { Bullet(it, mark = "🌵") }
+        entry.funFacts.forEach { Bullet(it) }
 
         Text(
-            "Sources: " + entry.sources.joinToString(" · "),
+            "Sources: " + entry.sources.joinToString(", "),
             style = Small,
             color = Fresh.InkSoft,
             modifier = Modifier.padding(top = 24.dp),
@@ -118,9 +120,13 @@ fun EntryScreen(id: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun CareCard(title: String, text: String) {
+private fun CareCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, text: String) {
     SoftCard(color = Fresh.Pastel, corner = 20.dp, modifier = Modifier.padding(top = 14.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = Fresh.GreenDeep)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Glyph(icon, tint = Fresh.GreenDeep, size = 20.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Fresh.GreenDeep)
+        }
         Text(text, style = MaterialTheme.typography.bodyMedium, color = Fresh.GreenDeep, modifier = Modifier.padding(top = 6.dp))
     }
 }

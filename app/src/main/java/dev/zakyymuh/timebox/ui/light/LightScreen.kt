@@ -1,5 +1,8 @@
 package dev.zakyymuh.timebox.ui.light
 
+import dev.zakyymuh.timebox.ui.icons.Glyph
+import dev.zakyymuh.timebox.ui.icons.Glyphs
+import dev.zakyymuh.timebox.ui.icons.IconButtonRound
 import android.content.Context
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -60,8 +63,8 @@ internal fun LightBand.colour(): Color = when (this) {
 }
 
 /**
- * Light check: the readings you saved, newest first, and a big ☀️ that saves the light right
- * now. ↺ clears the list (after asking); ? explains what each number and word means.
+ * Light check: the readings you saved, newest first, and a big sun button that saves the light right
+ * now. Reset clears the list (after asking); help explains what each number and word means.
  */
 @Composable
 fun LightScreen(
@@ -108,7 +111,7 @@ fun LightScreen(
                     shape = CircleShape,
                     modifier = Modifier.semantics { contentDescription = "Save the light right now" },
                 ) {
-                    Text("☀️", style = MaterialTheme.typography.displaySmall)
+                    Glyph(Glyphs.Light, tint = Fresh.Page, size = 36.dp)
                 }
             }
         },
@@ -118,10 +121,10 @@ fun LightScreen(
         ) {
             TopBar(title = "Light check", onBack = onBack) {
                 if (readings.isNotEmpty()) {
-                    RoundButton("↺", onClick = { askClear = true }, size = 40.dp, description = "Clear saved light")
+                    IconButtonRound(Glyphs.Reset, onClick = { askClear = true }, size = 40.dp, description = "Clear saved light")
                     Spacer(Modifier.width(8.dp))
                 }
-                RoundButton("?", onClick = { showInfo = true }, size = 40.dp, description = "What the numbers mean")
+                IconButtonRound(Glyphs.Help, onClick = { showInfo = true }, size = 40.dp, description = "What the numbers mean")
             }
             if (sensor == null) {
                 Text(

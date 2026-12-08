@@ -3,9 +3,9 @@ package dev.zakyymuh.timebox.core.location
 import java.time.LocalDate
 
 /** Where a plant lives. Stored by name, so reordering this is safe; renaming is not. */
-enum class Location(val icon: String, val label: String) {
-    INDOOR("🏠", "Indoor"),
-    FARM("🪴", "Farm"),
+enum class Location(val label: String) {
+    INDOOR("Indoor"),
+    FARM("Farm"),
     ;
 
     /** With two places, a single move always goes to the other one. */

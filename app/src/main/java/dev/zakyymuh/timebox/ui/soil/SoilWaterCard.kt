@@ -1,5 +1,7 @@
 package dev.zakyymuh.timebox.ui.soil
 
+import dev.zakyymuh.timebox.ui.icons.Glyph
+import dev.zakyymuh.timebox.ui.icons.Glyphs
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -48,7 +50,7 @@ private val CORNER = 32.dp
 
 /**
  * The soil air-space reminder, on water: a pale blue that drifts softly behind blurred
- * light, a big 🧪 in a white circle, and when the sample is next due. "Due now" when it is.
+ * light, a big test tube in a white circle, and when the sample is next due. "Due now" when it is.
  * Tappable when [onClick] is given.
  */
 @Composable
@@ -69,7 +71,7 @@ fun SoilWaterCard(status: SampleStatus, onClick: (() -> Unit)?, modifier: Modifi
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.size(68.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.9f)),
             ) {
-                Text("🧪", fontSize = 32.sp)
+                Glyph(Glyphs.Test, tint = Ink, size = 32.dp)
             }
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
@@ -89,7 +91,7 @@ fun SoilWaterCard(status: SampleStatus, onClick: (() -> Unit)?, modifier: Modifi
             }
             if (onClick != null) {
                 Spacer(Modifier.width(8.dp))
-                Text("→", style = MaterialTheme.typography.titleMedium, color = Ink.copy(alpha = 0.6f))
+                Glyph(Glyphs.Forward, tint = Ink.copy(alpha = 0.6f))
             }
         }
     }

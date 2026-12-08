@@ -87,7 +87,7 @@ class DictionaryTest {
         assertEquals(1, asterias.farm)
         assertEquals(1, asterias.wished)
         assertEquals(listOf(1L, 2L, 3L), asterias.plantIds)
-        assertEquals("2 owned (🏠1 🪴1) · 💭1", asterias.counts)
+        assertEquals("2 owned, 1 indoor and 1 at the farm. 1 wished", asterias.counts)
     }
 
     @Test fun `a species only sold keeps its care and says nothing about the sale`() {

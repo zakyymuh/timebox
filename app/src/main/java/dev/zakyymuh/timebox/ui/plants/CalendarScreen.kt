@@ -1,5 +1,7 @@
 package dev.zakyymuh.timebox.ui.plants
 
+import dev.zakyymuh.timebox.ui.icons.Glyphs
+import dev.zakyymuh.timebox.ui.icons.IconButtonRound
 import androidx.compose.foundation.border
 import dev.zakyymuh.timebox.ui.theme.Fresh
 import androidx.compose.ui.graphics.Color
@@ -68,7 +70,7 @@ fun CalendarScreen(viewModel: CalendarViewModel, onBack: () -> Unit) {
             TopBar(title = "Calendar", onBack = onBack)
 
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 14.dp)) {
-                RoundButton("‹", onClick = viewModel::previousMonth, description = "Previous month")
+                IconButtonRound(Glyphs.Previous, onClick = viewModel::previousMonth, description = "Previous month")
                 Text(
                     text = state.month.atDay(1).format(monthTitle),
                     style = MaterialTheme.typography.titleLarge,
@@ -76,7 +78,7 @@ fun CalendarScreen(viewModel: CalendarViewModel, onBack: () -> Unit) {
                     textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f),
                 )
-                RoundButton("›", onClick = viewModel::nextMonth, description = "Next month")
+                IconButtonRound(Glyphs.Next, onClick = viewModel::nextMonth, description = "Next month")
             }
 
             Row(Modifier.fillMaxWidth()) {

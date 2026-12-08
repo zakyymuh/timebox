@@ -1,5 +1,7 @@
 package dev.zakyymuh.timebox.ui.history
 
+import dev.zakyymuh.timebox.ui.icons.Glyph
+import dev.zakyymuh.timebox.ui.icons.Glyphs
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -64,7 +66,7 @@ fun HistoryScreen(viewModel: HistoryViewModel, onBack: () -> Unit) {
                 value = text,
                 onValueChange = { text = it; viewModel.search(it) },
                 placeholder = { Text("Search a plant or event", color = Fresh.InkSoft) },
-                leadingIcon = { Text("🔍") },
+                leadingIcon = { Glyph(Glyphs.Search, tint = Fresh.InkSoft) },
                 singleLine = true,
                 shape = RoundedCornerShape(20.dp),
                 colors = softFieldColors(),
@@ -135,13 +137,13 @@ private fun AddEventDialog(today: LocalDate, onAdd: (String, LocalDate) -> Unit,
 @Composable
 private fun EventRow(event: HistoryEvent, showDate: Boolean) {
     val icon = when (event.kind) {
-        HistoryKind.Watered -> "💧"
-        HistoryKind.Joined -> "🪴"
-        HistoryKind.Note -> "📝"
+        HistoryKind.Watered -> Glyphs.Water
+        HistoryKind.Joined -> Glyphs.Plant
+        HistoryKind.Note -> Glyphs.Note
     }
     SoftCard(corner = 18.dp, modifier = Modifier.padding(bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(icon)
+            Glyph(icon, tint = Fresh.GreenDeep)
             Spacer(Modifier.width(12.dp))
             Text(
                 event.text,

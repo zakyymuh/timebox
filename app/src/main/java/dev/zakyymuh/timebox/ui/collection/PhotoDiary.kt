@@ -1,5 +1,8 @@
 package dev.zakyymuh.timebox.ui.collection
 
+import dev.zakyymuh.timebox.ui.icons.Glyph
+import dev.zakyymuh.timebox.ui.icons.Glyphs
+import dev.zakyymuh.timebox.ui.icons.IconButtonRound
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -59,7 +62,7 @@ private val PhotoShape = RoundedCornerShape(28.dp)
  * A plant's photos, newest first: swipe through the big photo. Each note sits in a bubble
  * at the top, popping in the first time its photo is shown. Tap a photo to change its
  * note, make it the default picture or delete it; pinch to zoom. The camera adds a photo.
- * The photo whose file is [cover] wears a ★ Default tag. A plant up for sale is [framed] in
+ * The photo whose file is [cover] wears a Default tag. A plant up for sale is [framed] in
  * rose, and [onShare] puts a round share button in the top-right corner; it gets the file of
  * the photo shown (the cover when there are none).
  */
@@ -100,7 +103,7 @@ fun PhotoDiary(
                         DexPhoto(shot.file, Modifier.matchParentSize().pinchToZoom(), wished = wished, side = 1080, emojiSize = 72.sp, peek = true)
                         if (shots.size > 1 && shot.file == cover) {
                             Pill(
-                                "★ Default",
+                                "Default",
                                 color = Fresh.Page,
                                 textColor = Fresh.GreenDeep,
                                 modifier = Modifier.align(Alignment.BottomStart).padding(16.dp),
@@ -120,8 +123,8 @@ fun PhotoDiary(
                 }
             }
             if (onAdd != null) {
-                RoundButton(
-                    glyph = "📷",
+                IconButtonRound(
+                    Glyphs.AddPhoto,
                     onClick = onAdd,
                     container = Fresh.Page,
                     description = "Add a photo",
@@ -228,14 +231,16 @@ fun PhotoNoteDialog(
                     Text(it, style = Small, color = Fresh.InkSoft, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
                 }
                 Text(
-                    "${note.length}/${DexPhotos.MAX_NOTE} · optional",
+                    "${note.length}/${DexPhotos.MAX_NOTE}, optional",
                     style = Small,
                     color = Fresh.InkSoft,
                     modifier = Modifier.padding(start = 4.dp, top = 6.dp),
                 )
                 onMakeDefault?.let {
                     TextButton(onClick = it, modifier = Modifier.padding(top = 10.dp)) {
-                        Text("★  Make default picture", color = Fresh.GreenDeep)
+                        Glyph(Glyphs.Star, tint = Fresh.GreenDeep, size = 18.dp)
+                        androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 8.dp))
+                        Text("Make default picture", color = Fresh.GreenDeep)
                     }
                 }
                 onDelete?.let {

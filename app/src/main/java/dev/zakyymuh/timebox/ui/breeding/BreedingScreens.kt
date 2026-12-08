@@ -1,5 +1,7 @@
 package dev.zakyymuh.timebox.ui.breeding
 
+import dev.zakyymuh.timebox.ui.icons.Glyph
+import dev.zakyymuh.timebox.ui.icons.Glyphs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -112,11 +114,11 @@ fun BreedingListScreen(viewModel: BreedingListViewModel, onBack: () -> Unit, onO
 private fun CrossRow(cross: Cross, onClick: () -> Unit) {
     SoftCard(corner = 24.dp, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("❤️", fontSize = 20.sp)
+            Glyph(Glyphs.Breed, tint = Fresh.Error, size = 22.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(cross.name, style = MaterialTheme.typography.titleMedium, color = Fresh.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${cross.code} · ${Breeding.date(cross.date)}", style = Label, color = Fresh.InkSoft)
+                Text("${cross.code}, ${Breeding.date(cross.date)}", style = Label, color = Fresh.InkSoft)
             }
             Spacer(Modifier.width(8.dp))
             OutcomePill(cross.outcome)
@@ -129,8 +131,8 @@ private fun CrossRow(cross: Cross, onClick: () -> Unit) {
 private fun OutcomePill(outcome: CrossOutcome) {
     when (outcome) {
         CrossOutcome.Waiting -> Pill(outcome.label, color = Fresh.Page, textColor = Fresh.InkSoft)
-        CrossOutcome.Success -> Pill("✓ ${outcome.label}", color = Fresh.Pastel, textColor = Fresh.GreenDeep)
-        CrossOutcome.Failed -> Pill("✕ ${outcome.label}", color = Fresh.Error.copy(alpha = 0.12f), textColor = Fresh.Error)
+        CrossOutcome.Success -> Pill(outcome.label, color = Fresh.Pastel, textColor = Fresh.GreenDeep)
+        CrossOutcome.Failed -> Pill(outcome.label, color = Fresh.Error.copy(alpha = 0.12f), textColor = Fresh.Error)
     }
 }
 
@@ -272,7 +274,7 @@ private fun ParentPair(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.size(52.dp).clip(CircleShape).background(Color.White),
             ) {
-                Text("❤️", fontSize = 22.sp)
+                Glyph(Glyphs.Breed, tint = Fresh.Error, size = 26.dp)
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {
@@ -296,10 +298,10 @@ private fun ParentHalf(entry: DexEntry?, onClick: (() -> Unit)?, shape: RoundedC
         if (entry != null) {
             DexPhoto(entry.photo, Modifier.matchParentSize(), side = 480, emojiSize = 40.sp, peek = true)
         } else if (onClick != null) {
-            Text("+", style = MaterialTheme.typography.headlineLarge, color = Fresh.InkSoft)
+            Glyph(Glyphs.Add, tint = Fresh.InkSoft, size = 36.dp, description = "Pick a plant")
         } else {
             // A parent that has left the collection: only its name is kept.
-            Text("🪴", fontSize = 36.sp)
+            Glyph(Glyphs.Plant, tint = Fresh.InkSoft, size = 40.dp)
         }
     }
 }
@@ -401,7 +403,9 @@ fun BreedingDetailScreen(viewModel: BreedingDetailViewModel, onBack: () -> Unit,
                     colors = ButtonDefaults.buttonColors(containerColor = Fresh.Ink, contentColor = Fresh.Page),
                     modifier = Modifier.fillMaxWidth().height(56.dp),
                 ) {
-                    Text("🌱  Add seedlings to collection", style = MaterialTheme.typography.labelLarge)
+                    Glyph(Glyphs.Seedling, tint = Fresh.Page, size = 20.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Add seedlings to collection", style = MaterialTheme.typography.labelLarge)
                 }
             }
             PlantList("Seedlings", seedlings, onOpenPlant, Modifier.padding(top = 20.dp))
@@ -418,7 +422,7 @@ fun BreedingDetailScreen(viewModel: BreedingDetailViewModel, onBack: () -> Unit,
             onConfirm = { count ->
                 sowing = false
                 viewModel.sow(count) { added ->
-                    Toast.makeText(context, "$added seedlings added 🌱", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "$added seedlings added", Toast.LENGTH_SHORT).show()
                 }
             },
             onDismiss = { sowing = false },

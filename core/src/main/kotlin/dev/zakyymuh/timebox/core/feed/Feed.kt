@@ -15,12 +15,12 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /** What happened, newest kinds of news in the order a day's posts are shown. */
-enum class PostKind(val icon: String, val title: String) {
-    NEW("🪴", "New in collection"),
-    FOR_SALE("🏷️", "Up for sale"),
-    SOLD("💰", "Sold"),
-    MOVED("🚚", "Moved"),
-    DIED("🥀", "Rest in peace"),
+enum class PostKind(val title: String) {
+    NEW("New in collection"),
+    FOR_SALE("Up for sale"),
+    SOLD("Sold"),
+    MOVED("Moved"),
+    DIED("Rest in peace"),
 }
 
 /**
@@ -85,10 +85,10 @@ object Feed {
             .sortedWith(compareByDescending<ActivityPost> { it.date }.thenBy { it.kind.ordinal })
     }
 
-    /** "🏠 Indoor → 🪴 Farm · into the sun". */
+    /** "Indoor to Farm, into the sun". */
     fun movedLine(from: Location?, to: Location, note: String): String {
-        val path = listOfNotNull(from?.let { "${it.icon} ${it.label}" }, "${to.icon} ${to.label}").joinToString(" → ")
-        return if (note.isBlank()) path else "$path · ${note.trim()}"
+        val path = from?.let { "${it.label} to ${to.label}" } ?: "To ${to.label}"
+        return if (note.isBlank()) path else "$path, ${note.trim()}"
     }
 
     /** "Today", "Yesterday", "3d", or "2w" for the post's corner. */
@@ -102,9 +102,8 @@ object Feed {
         }
     }
 
-    /** "🏠 Indoor", the line under a plant's title (its species); blank for a wish. */
-    fun caption(entry: DexEntry): String =
-        entry.location?.let { "${it.icon} ${it.label}" }.orEmpty()
+    /** "Indoor", the line under a plant's title (its species); blank for a wish. */
+    fun caption(entry: DexEntry): String = entry.location?.label.orEmpty()
 }
 
 /** The "water today" post: what is due (or overdue) and what was already watered today. */

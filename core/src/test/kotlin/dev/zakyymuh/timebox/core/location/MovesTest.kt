@@ -14,10 +14,8 @@ class MovesTest {
     private fun move(id: Long, at: Location, on: LocalDate, registered: Boolean = false) =
         Move(id, at, on, note = "", registered = registered)
 
-    @Test fun `there are two places, home and farm, each with its icon`() {
+    @Test fun `there are two places, home and farm`() {
         assertEquals(listOf(Location.INDOOR, Location.FARM), Location.entries)
-        assertEquals("🏠", Location.INDOOR.icon)
-        assertEquals("🪴", Location.FARM.icon)
         assertEquals("Indoor", Location.INDOOR.label)
         assertEquals("Farm", Location.FARM.label)
     }
