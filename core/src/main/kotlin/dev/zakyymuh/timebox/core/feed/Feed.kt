@@ -1,6 +1,5 @@
 package dev.zakyymuh.timebox.core.feed
 
-import dev.zakyymuh.timebox.core.collection.Dex
 import dev.zakyymuh.timebox.core.collection.DexEntry
 import dev.zakyymuh.timebox.core.collection.Sale
 import dev.zakyymuh.timebox.core.location.Location
@@ -103,9 +102,9 @@ object Feed {
         }
     }
 
-    /** "#024 · Astrophytum asterias · 🏠", the line under a plant's name. */
+    /** "🏠 Indoor", the line under a plant's title (its species); blank for a wish. */
     fun caption(entry: DexEntry): String =
-        listOfNotNull(Dex.label(entry.number), entry.species.takeIf { it.isNotBlank() }, entry.location?.icon).joinToString(" · ")
+        entry.location?.let { "${it.icon} ${it.label}" }.orEmpty()
 }
 
 /** The "water today" post: what is due (or overdue) and what was already watered today. */

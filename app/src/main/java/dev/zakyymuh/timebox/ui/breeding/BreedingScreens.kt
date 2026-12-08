@@ -53,7 +53,7 @@ import dev.zakyymuh.timebox.core.collection.Breeding
 import dev.zakyymuh.timebox.core.collection.BreedingForm
 import dev.zakyymuh.timebox.core.collection.Cross
 import dev.zakyymuh.timebox.core.collection.CrossOutcome
-import dev.zakyymuh.timebox.core.collection.Dex
+import dev.zakyymuh.timebox.ui.collection.gotOn
 import dev.zakyymuh.timebox.core.collection.DexEntry
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
@@ -234,8 +234,9 @@ fun BreedingNewScreen(viewModel: BreedingNewViewModel, onBack: () -> Unit, onSav
                         DexPhoto(entry.photo, Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)), side = 160, emojiSize = 20.sp, peek = true)
                         Spacer(Modifier.width(14.dp))
                         Column {
-                            Text(Dex.label(entry.number), style = Small, color = Fresh.InkSoft)
                             Text(entry.name, style = MaterialTheme.typography.titleMedium, color = Fresh.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            // Same-species plants: told apart by photo and the day each was got.
+                            gotOn(entry).takeIf { it.isNotBlank() }?.let { Text(it, style = Small, color = Fresh.InkSoft) }
                         }
                     }
                 }
@@ -314,7 +315,7 @@ private fun ParentName(role: String, entry: DexEntry?, fallbackName: String?, al
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        entry?.let { Text(Dex.label(it.number), style = Small, color = Fresh.InkSoft) }
+        entry?.let { gotOn(it) }?.takeIf { it.isNotBlank() }?.let { Text(it, style = Small, color = Fresh.InkSoft) }
     }
 }
 

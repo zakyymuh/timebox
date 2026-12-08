@@ -60,7 +60,7 @@ class DexRepository(
         val id = numbering.withLock {
             val entry = DexEntity(
                 number = Dex.nextNumber(dao.numbers()),
-                name = form.name.trim(),
+                name = form.title,
                 species = form.species.trim(),
                 owned = owned,
                 photo = photo,
@@ -83,7 +83,7 @@ class DexRepository(
         val existing = dao.entry(id) ?: return
         dao.update(
             existing.copy(
-                name = form.name.trim(),
+                name = form.title,
                 species = form.species.trim(),
                 note = form.note.trim(),
                 acquired = if (existing.owned) acquired ?: existing.acquired else null,
@@ -92,6 +92,9 @@ class DexRepository(
             ),
         )
     }
+
+    /** Stars [id] for the ★ filter, or with false takes the star off. */
+    suspend fun setStarred(id: Long, on: Boolean) = dao.setStarred(id, on)
 
     /** Adds a photo to [id]'s diary and makes it the cover. Older photos stay. */
     suspend fun addPhoto(id: Long, photo: String, note: String) {
@@ -210,7 +213,7 @@ class DexRepository(
     fun seedlingsFlow(crossId: Long): Flow<List<DexEntry>> = dao.seedlingsFlow(crossId).map { it.map(DexEntity::toModel) }
 
     /**
-     * Repots [parentId] into [count] new collection plants, named after it and of its kind,
+     * Repots [parentId] into [count] new collection plants of its kind, titled like it,
      * each remembering it as their mother. The parent stays unless [removeParent] (an
      * emptied bulk pot). Returns the new ids; none if the parent is gone or only wished.
      */
@@ -224,7 +227,7 @@ class DexRepository(
         return ids
     }
 
-    /** Adds [count] seedlings of [cross] to the collection, each remembering both parents. */
+    /** Adds [count] seedlings of [cross] to the collection, titled after it, each remembering both parents. */
     suspend fun sow(cross: Cross, count: Int): List<Long> {
         val origin = DexOriginEntity(
             dexId = 0,
@@ -237,14 +240,14 @@ class DexRepository(
         return addChildren(cross.name, "", count, origin, Location.INDOOR)
     }
 
-    private suspend fun addChildren(base: String, species: String, count: Int, origin: DexOriginEntity, at: Location): List<Long> =
+    /** Same-titled plants are told apart by their photos; each still has its own id. */
+    private suspend fun addChildren(title: String, species: String, count: Int, origin: DexOriginEntity, at: Location): List<Long> =
         numbering.withLock {
-            val names = Lineage.names(base, count, dao.names())
             val first = Dex.nextNumber(dao.numbers())
-            val children = names.mapIndexed { i, name ->
+            val children = (0 until Lineage.count(count)).map { i ->
                 DexEntity(
                     number = first + i,
-                    name = name,
+                    name = title.trim(),
                     species = species,
                     owned = true,
                     photo = null,

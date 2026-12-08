@@ -42,7 +42,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -333,11 +332,10 @@ private fun ActivityPostCard(post: ActivityPost, today: LocalDate, onOpenPlant: 
                         color = if (post.kind == PostKind.SOLD || post.kind == PostKind.FOR_SALE) Fresh.GreenDeep else Fresh.Ink,
                     )
                 }
-                entry?.let {
+                entry?.let { Feed.caption(it) }?.takeIf { it.isNotBlank() }?.let {
                     Text(
-                        Feed.caption(it),
+                        it,
                         style = Label,
-                        fontStyle = if (it.species.isNotBlank()) FontStyle.Italic else FontStyle.Normal,
                         color = Fresh.InkSoft,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

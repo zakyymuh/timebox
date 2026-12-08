@@ -34,6 +34,8 @@ data class DexEntry(
     val diedOn: LocalDate? = null,
     /** What happened, e.g. "root rot"; may be blank. */
     val diedNote: String = "",
+    /** Starred by the owner, for the ★ filter. */
+    val starred: Boolean = false,
 ) {
     /** Owned and still here: what the collection's count and breeding show. */
     val inCollection: Boolean get() = owned && soldOn == null && diedOn == null
@@ -48,7 +50,11 @@ data class DexEntry(
     val readOnly: Boolean get() = soldOn != null || diedOn != null
 }
 
-/** What the edit screen holds. */
+/**
+ * What the edit screen holds. A plant has no name of its own: its title is its [species],
+ * genus first. The screen never sets [name]; it only stands in for a title where there is no
+ * species, such as a seedling titled after its cross.
+ */
 data class DexForm(
     val name: String = "",
     val species: String = "",
@@ -56,12 +62,15 @@ data class DexForm(
     val priceLow: Long? = null,
     val priceHigh: Long? = null,
 ) {
+    /** What the plant is called everywhere: its species, or [name] when there is none. */
+    val title: String
+        get() = species.trim().ifBlank { name.trim() }
+
     val isValid: Boolean
-        get() = name.isNotBlank() && name.trim().length <= MAX_NAME &&
+        get() = title.isNotBlank() && title.length <= MAX_SPECIES &&
             listOfNotNull(priceLow, priceHigh).all { it in 0..MAX_PRICE }
 
     companion object {
-        const val MAX_NAME = 40
         const val MAX_SPECIES = 60
         const val MAX_NOTE = 300
 
@@ -71,8 +80,6 @@ data class DexForm(
 }
 
 object Dex {
-    fun label(number: Int): String = "#%03d".format(number)
-
     /** After the highest ever given, so a deleted number is never handed out again. */
     fun nextNumber(existing: List<Int>): Int = (existing.maxOrNull() ?: 0) + 1
 
@@ -84,6 +91,9 @@ object Dex {
         entries.filter { it.died && it.soldOn == null }.sortedWith(compareByDescending<DexEntry> { it.diedOn }.thenByDescending { it.number })
 
     const val MAX_DIED_NOTE = 120
+
+    /** Only the starred ones when [on], else all of them. */
+    fun starred(entries: List<DexEntry>, on: Boolean): List<DexEntry> = if (on) entries.filter { it.starred } else entries
 
     fun gotIt(entry: DexEntry, today: LocalDate): DexEntry = entry.copy(owned = true, acquired = today)
 

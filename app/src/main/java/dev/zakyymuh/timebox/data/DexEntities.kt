@@ -52,12 +52,15 @@ data class DexEntity(
     /** It died that day (v20): the row stays, out of the collection. */
     val diedOn: LocalDate? = null,
     @ColumnInfo(defaultValue = "") val diedNote: String = "",
+    /** Starred by the owner (v21). */
+    @ColumnInfo(defaultValue = "0") val starred: Boolean = false,
 ) {
     fun toModel() = DexEntry(
         id, number, name, species, owned, photo, acquired, note, priceLow, priceHigh, forSale, askingPrice, soldOn, forSaleSince,
         location = Location.of(location),
         diedOn = diedOn,
         diedNote = diedNote,
+        starred = starred,
     )
 }
 
@@ -136,8 +139,8 @@ interface DexDao {
     @Query("SELECT * FROM dex WHERE owned = 1 AND forSale = 1 AND soldOn IS NULL ORDER BY number")
     fun forSaleFlow(): Flow<List<DexEntity>>
 
-    @Query("SELECT name FROM dex")
-    suspend fun names(): List<String>
+    @Query("UPDATE dex SET starred = :on WHERE id = :id")
+    suspend fun setStarred(id: Long, on: Boolean)
 
     @Insert
     suspend fun insertOrigin(origin: DexOriginEntity)

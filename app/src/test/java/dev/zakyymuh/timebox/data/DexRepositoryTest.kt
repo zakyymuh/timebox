@@ -199,14 +199,25 @@ class DexRepositoryTest {
     }
 
     @Test
-    fun `editing keeps the number and photo`() = runTest {
-        val id = repo.add(DexForm("Greenovia"), owned = true, photo = "g.jpg")
-        repo.update(id, DexForm("Greenovia dodrentalis", species = "Crassulaceae", note = "from the market"))
+    fun `editing keeps the number and photo, and the title follows the species`() = runTest {
+        val id = repo.add(DexForm(species = "Greenovia"), owned = true, photo = "g.jpg")
+        repo.update(id, DexForm(species = "Greenovia dodrentalis", note = "from the market"))
         val entry = repo.entry(id)!!
         assertEquals("Greenovia dodrentalis", entry.name)
+        assertEquals("Greenovia dodrentalis", entry.species)
         assertEquals(1, entry.number)
         assertEquals("g.jpg", entry.photo)
         assertEquals("from the market", entry.note)
+    }
+
+    @Test
+    fun `a plant can be starred and unstarred`() = runTest {
+        val id = repo.add(DexForm(species = "Astrophytum asterias"), owned = true, photo = null)
+        assertEquals(false, repo.entry(id)!!.starred)
+        repo.setStarred(id, true)
+        assertEquals(true, repo.entry(id)!!.starred)
+        repo.setStarred(id, false)
+        assertEquals(false, repo.entry(id)!!.starred)
     }
 
     @Test

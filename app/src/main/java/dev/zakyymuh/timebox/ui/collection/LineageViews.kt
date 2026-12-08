@@ -28,7 +28,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.zakyymuh.timebox.core.collection.Dex
 import dev.zakyymuh.timebox.core.collection.DexEntry
 import dev.zakyymuh.timebox.core.collection.DexOrigin
 import dev.zakyymuh.timebox.core.collection.Lineage
@@ -91,7 +90,7 @@ fun PlantList(title: String, plants: List<DexEntry>, onOpenPlant: (Long) -> Unit
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(if (p.died) "${p.name} 🥀" else p.name, style = MaterialTheme.typography.titleMedium, color = Fresh.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(Dex.label(p.number), style = Label, color = Fresh.InkSoft)
+                            gotOn(p).takeIf { it.isNotBlank() }?.let { Text(it, style = Label, color = Fresh.InkSoft) }
                         }
                     }
                 }

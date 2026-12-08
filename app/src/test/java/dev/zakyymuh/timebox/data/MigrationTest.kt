@@ -551,4 +551,33 @@ class MigrationTest {
         assertEquals(day, dex.entry(1)!!.diedOn)
         assertEquals("root rot", dex.entry(1)!!.diedNote)
     }
+
+    @Test
+    fun `the upgrade to 21 titles every plant by its species, keeps old names in the notes, and none starred`() = runTest {
+        createVersion1()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(20) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = error("the v1 file must already exist")
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        ALL_MIGRATIONS.filter { it.endVersion <= 20 }.forEach { it.migrate(db) }
+                    }
+                })
+                .build(),
+        )
+        helper.writableDatabase.apply {
+            val columns = "(id, number, name, species, owned, photo, acquired, note, createdAt, priceLow, priceHigh, coverPinned, forSale, askingPrice, soldOn, forSaleSince, location)"
+            execSQL("INSERT INTO dex $columns VALUES (1, 1, 'Asteria Var purple', 'Astrophytum asterias', 1, NULL, '$day', 'from Bandung', 0, NULL, NULL, 0, 0, NULL, NULL, NULL, 'INDOOR')")
+            execSQL("INSERT INTO dex $columns VALUES (2, 2, 'Kabuto', '', 0, NULL, NULL, '', 0, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL)")
+            execSQL("INSERT INTO dex $columns VALUES (3, 3, 'haworthia big', '', 1, NULL, '$day', '', 0, NULL, NULL, 0, 0, NULL, NULL, NULL, 'INDOOR')")
+        }
+        helper.close()
+
+        val rows = openCurrent().dexDao().entries()
+        assertEquals(listOf("Astrophytum asterias", "Astrophytum asterias", "Haworthia big"), rows.map { it.name })
+        assertEquals(rows.map { it.name }, rows.map { it.species })
+        assertEquals(listOf("Was called: Asteria Var purple\nfrom Bandung", "Was called: Kabuto", ""), rows.map { it.note })
+        assertEquals(listOf(false, false, false), rows.map { it.starred })
+    }
 }
