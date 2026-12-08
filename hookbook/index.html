@@ -93,8 +93,7 @@
   .fields { margin: 10px 0 0 32px; display: grid; gap: 6px; }
   .field { display: grid; grid-template-columns: 82px 1fr; gap: 8px; align-items: start; }
   .field label { font-size: 12px; font-weight: 600; color: var(--muted); padding-top: 9px; text-transform: uppercase; letter-spacing: .03em; }
-  .blank-badge { font-size: 12px; background: var(--blank); color: var(--blank-ink); border-radius: 999px; padding: 1px 8px; }
-  .pick { margin-left: 32px; margin-top: 8px; }
+  .blank-badge { white-space: nowrap; font-size: 12px; background: var(--blank); color: var(--blank-ink); border-radius: 999px; padding: 1px 8px; }
   .banner { background: var(--accent-soft); border-radius: 12px; padding: 10px 14px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
   .format-card { cursor: pointer; text-align: left; font: inherit; color: inherit; width: 100%; }
@@ -106,20 +105,38 @@
     border-radius: 4px; padding: 0 4px; margin: 0 1px; }
   input.fill::placeholder { color: var(--blank-ink); opacity: .7; }
 
-  /* Picker modal */
-  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: grid; place-items: start center; padding: 6vh 16px; z-index: 20; }
-  .modal { background: var(--bg); border-radius: 14px; width: min(720px, 100%); max-height: 86vh; display: flex; flex-direction: column; overflow: hidden; }
-  .modal-head { padding: 14px 16px; border-bottom: 1px solid var(--line); }
-  .modal-body { padding: 12px 16px 16px; overflow: auto; }
-  .pick-item { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
-  .pick-item:hover { border-color: var(--accent); }
 
   .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
     padding: 8px 16px; border-radius: 999px; font-size: 14px; z-index: 30; opacity: 0; transition: opacity .2s; pointer-events: none; }
   .toast.show { opacity: 1; }
+  /* Editor with patterns beside each beat */
+  body.wide main, body.wide .top-inner { max-width: 1200px; }
+  .beat-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .say-box { margin: 10px 0 0 32px; }
+  .say-box textarea { min-height: 84px; font-size: 16px; line-height: 1.45; }
+  .patterns { border-left: 1px solid var(--line); padding-left: 16px; min-width: 0; }
+  .patterns > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--accent); }
+  .pat-head { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 10px 0 6px; }
+  .pat-head:first-child { margin-top: 0; }
+  .pat-list { max-height: 300px; overflow: auto; display: grid; gap: 6px; padding-right: 4px; }
+  .pat { display: flex; gap: 8px; align-items: flex-start; width: 100%; text-align: left; font: inherit; font-size: 14px; color: inherit;
+    background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; cursor: pointer; }
+  .pat:hover { border-color: var(--accent); }
+  .pat .add { margin-left: auto; flex: none; font-size: 12px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+  .pat .src { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .patterns .chips { margin-bottom: 8px; }
+  .patterns .chips button { font-size: 12px; padding: 2px 8px; }
+  @media (min-width: 801px) { .patterns > summary { display: none; } }
+  @media (max-width: 800px) {
+    .beat-grid { grid-template-columns: 1fr; gap: 8px; }
+    .patterns { border-left: 0; padding-left: 0; margin-left: 32px; }
+  }
   @media (max-width: 600px) {
+    .say-box, .patterns { margin-left: 0; }
+    .beat-head { flex-wrap: wrap; row-gap: 4px; }
+    .beat-head .blank-badge { order: 9; }
     .field { grid-template-columns: 1fr; gap: 2px; } .field label { padding-top: 0; }
-    .fields, .tip, .pick, .read-say, .read-extra { margin-left: 0; }
+    .fields, .tip, .read-say, .read-extra { margin-left: 0; }
   }
 </style>
 </head>
@@ -831,6 +848,101 @@ HOOKS.push(...STAR_HOOKS.map(([type, text, example, from], i) => ({ id: 'hs' + i
 FORMATS.push(...STAR_FORMATS);
 
 /* ------------------------------------------------------------------ */
+/* Patterns for the middle beats: short sentence starters per kind of  */
+/* beat (shown beside the editor, then matching Content bank lines).   */
+/* ------------------------------------------------------------------ */
+
+// [match on the beat name, heading, starters]
+const BEAT_STARTERS = [
+  [/why it matters|setup|the find|criteria|^before$|^then$|symptoms/, 'Set it up', [
+    'This is my [plant]. I\'ve had it for [time].',
+    'I found this [plant] at [place] for [price], and it looked like this.',
+    'If your [plant] is [problem], this is for you.',
+    'Here\'s what it looked like when I got it: [describe].',
+    'By the end you\'ll know how to [result].',
+    'I\'m judging them on one thing: [criteria].',
+  ]],
+  [/^step|process|close-up|unpot|^fix$|^do$|do this instead|right way/, 'Show the step', [
+    'First, [action]. Don\'t skip this part.',
+    'Next, [action]. You\'ll see [what you see].',
+    'Now [action], and be gentle with [part].',
+    'The trick is [thing], not [thing].',
+    'Pull it out of the pot and look at the roots: [what you see].',
+    'Cut until the inside looks [colour]. No brown left.',
+  ]],
+  [/result|after|reveal|^now$|favorite|best item/, 'Show the result', [
+    'And now look at it.',
+    'This is the same [plant], [time] later.',
+    '[time] ago this was dying. Now it\'s [result].',
+    'My favourite is [thing], because [reason].',
+    'Saving the best for last: [thing].',
+  ]],
+  [/lesson|takeaway|care rule|what worked|prevention|verdict|wrap/, 'The lesson', [
+    'If there is green, there is something to save.',
+    'The one thing that made the difference: [thing].',
+    'Water only when the soil is bone dry.',
+    'I\'d rather have a small [plant] than a big one that\'s struggling.',
+    'So my pick is [option], and here\'s why: [reason].',
+    'To stop it happening again, [habit].',
+  ]],
+  [/myth|don't|mistake|cause/, 'Name the mistake', [
+    'Everyone says [common tip]. Don\'t.',
+    'The mistake I see most: [mistake].',
+    'This is why your [plant] keeps [problem]: [cause].',
+    'Don\'t [wrong way]. Do [right way] instead.',
+    'I used to [mistake] too, until [what happened].',
+  ]],
+  [/fact|proof|explain|short answer/, 'The truth', [
+    'Here\'s what actually happens: [fact].',
+    'The short answer: [answer].',
+    'Look at this. [show the proof].',
+    'It\'s not about [thing], it\'s about [thing].',
+    'Here\'s why: [reason].',
+  ]],
+  [/turn|what happened|moment|wait|see you later/, 'Tell the story', [
+    'And then [what went wrong].',
+    'That\'s when I noticed [thing].',
+    'I left it for [time] and…',
+    'I\'ll be back in [time] to show you what happened.',
+    'Every [morning], I [small routine].',
+  ]],
+  [/item|tier|option|example|scale|point/, 'Name the thing', [
+    'Number [n]: [thing]. [one reason].',
+    '[Option]: the best part is [pro], the worst part is [con].',
+    '[Tier] tier: [thing], because [reason].',
+    'Take this [plant], for example: [what it shows].',
+  ]],
+];
+const DEFAULT_STARTERS = ['Here\'s the thing: [point].', 'So [what happens next].', 'Look at this: [what you show].'];
+
+function beatKey(label) { return String(label || '').toLowerCase().replace(/[#\d]+/g, '').replace(/\s+/g, ' ').trim(); }
+function startersFor(label) {
+  const k = beatKey(label);
+  const hit = BEAT_STARTERS.find(([re]) => re.test(k));
+  return hit ? { heading: hit[1], items: hit[2] } : { heading: 'Sentence starters', items: DEFAULT_STARTERS };
+}
+// Lines from the Content bank written for a beat with the same name.
+let bankLinesCache = null;
+function bankLinesFor(label) {
+  if (!bankLinesCache) {
+    bankLinesCache = new Map();
+    for (const it of CONTENT_BANK) for (const [lab, , , say] of it.beats) {
+      if (!say || !say.trim()) continue;
+      const k = beatKey(lab);
+      if (!bankLinesCache.has(k)) bankLinesCache.set(k, []);
+      const list = bankLinesCache.get(k);
+      if (!list.some(x => x.text === say)) list.push({ text: say, plant: it.plant, title: it.title });
+    }
+  }
+  const exact = bankLinesCache.get(beatKey(label));
+  if (exact) return exact;
+  // No bank beat with this name (e.g. the Stars formats): use beats of the same kind.
+  const group = BEAT_STARTERS.find(([re]) => re.test(beatKey(label)));
+  if (!group) return [];
+  return [...bankLinesCache].filter(([k]) => group[0].test(k)).flatMap(([, v]) => v);
+}
+
+/* ------------------------------------------------------------------ */
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -945,7 +1057,6 @@ function newScript(format) {
     const beats = pending.kind === 'cta' ? [...s.beats].reverse() : s.beats;
     const target = beats.find(b => b.kind === pending.kind) || (pending.kind === 'cta' ? s.beats[s.beats.length - 1] : s.beats[0]);
     target.say = pending.text;
-    if (pending.kind === 'hook') target.screen = pending.text;
     pending = null;
     touch();
   }
@@ -990,6 +1101,7 @@ function render() {
   if (view === 'scripts') app.replaceChildren(renderScripts());
   else if (view === 'build') app.replaceChildren(!current ? renderFormatPicker() : current.locked ? renderReadView() : renderEditor());
   else app.replaceChildren(renderLibrary());
+  document.body.classList.toggle('wide', view === 'build' && !!current && !current.locked);
   app.querySelectorAll('textarea').forEach(autoGrow);
 }
 
@@ -1164,7 +1276,7 @@ function renderEditor() {
   s.beats.forEach((b, i) => beatsBox.append(beatCard(s, b, i, updateMeta, rerender)));
 
   const finish = () => {
-    const blanks = countBlanks(...s.beats.flatMap(b => [b.say, b.screen, b.shot]));
+    const blanks = countBlanks(...s.beats.map(b => b.say));
     if (blanks && !confirm(`${blanks} blank${blanks === 1 ? ' is' : 's are'} still unfilled. Finish and lock anyway?`)) return;
     s.locked = true; touch(); render(); window.scrollTo(0, 0); toast('Finished and locked');
   };
@@ -1187,7 +1299,7 @@ function renderEditor() {
         const labels = $('#app').querySelectorAll('.beat-label'); const last = labels[labels.length - 1];
         last.focus(); last.select();
       } }, '+ Add beat'),
-      h('span', { class: 'muted small' }, 'Tip: press Tab inside a field to jump to the next [blank]. Edits save automatically.')));
+      h('span', { class: 'muted small' }, 'Write in your own words on the left. Tap a pattern on the right to add it under your text. Tab jumps to the next [blank]. Edits save automatically.')));
   updateMeta();
   return el;
 }
@@ -1195,7 +1307,7 @@ function renderEditor() {
 function beatCard(s, b, i, updateMeta, rerender) {
   const badge = h('span', { class: 'blank-badge' });
   const updateBadge = () => {
-    const n = countBlanks(b.say, b.screen, b.shot);
+    const n = countBlanks(b.say);
     badge.textContent = `${n} blank${n === 1 ? '' : 's'} to fill`;
     badge.style.display = n ? '' : 'none';
   };
@@ -1208,77 +1320,90 @@ function beatCard(s, b, i, updateMeta, rerender) {
     s.beats.splice(i, 1); touch(); rerender();
   };
 
-  const fields = {};
-  const field = (key, label, placeholder) => {
-    const ta = h('textarea', { rows: 1, placeholder, value: b[key],
-      oninput: e => { b[key] = e.target.value; autoGrow(e.target); updateBadge(); touch(); },
-      onkeydown: e => {
-        if (e.key === 'Tab' && !e.shiftKey && selectBlank(e.target, e.target.selectionEnd)) e.preventDefault();
-      } });
-    fields[key] = ta;
-    return h('div', { class: 'field' }, h('label', null, label), ta);
+  // Only "what you say" is shown for now. On screen and Shot stay saved on the beat, just hidden.
+  const say = h('textarea', { rows: 3, value: b.say,
+    placeholder: b.kind === 'hook' ? 'Write your first words here, in your own way…' : 'Write what you say here…',
+    oninput: e => { b.say = e.target.value; autoGrow(e.target); updateBadge(); touch(); },
+    onkeydown: e => {
+      if (e.key === 'Tab' && !e.shiftKey && selectBlank(e.target, e.target.selectionEnd)) e.preventDefault();
+    } });
+
+  // A picked pattern goes under what you already wrote, never over it.
+  const addPattern = text => {
+    const before = b.say.replace(/\s+$/, '');
+    b.say = before ? before + '\n' + text : text;
+    say.value = b.say; autoGrow(say); updateBadge(); touch();
+    const from = b.say.length - text.length;
+    if (!selectBlank(say, from)) { say.focus(); say.setSelectionRange(b.say.length, b.say.length); }
   };
 
-  const pickKind = b.kind === 'hook' || b.kind === 'cta' ? b.kind : null;
   const card = h('div', { class: 'card' },
-    h('div', { class: 'beat-head' },
-      h('span', { class: 'beat-num' }, i + 1),
-      h('input', { class: 'text beat-label', value: b.label, 'aria-label': 'Beat name',
-        oninput: e => { b.label = e.target.value; touch(); } }),
-      badge,
-      h('span', { class: 'timing' }),
-      h('input', { class: 'text secs', type: 'number', min: 0, max: 600, value: b.secs, title: 'Seconds', 'aria-label': 'Seconds',
-        oninput: e => { b.secs = Math.max(0, Number(e.target.value) || 0); updateMeta(); touch(); } }),
-      h('button', { class: 'btn ghost', title: 'Move up', disabled: i === 0, onclick: () => move(-1) }, '↑'),
-      h('button', { class: 'btn ghost', title: 'Move down', disabled: i === s.beats.length - 1, onclick: () => move(1) }, '↓'),
-      h('button', { class: 'btn ghost danger', title: 'Delete beat', onclick: remove }, '✕')),
-    b.tip ? h('div', { class: 'tip' }, b.tip) : null,
-    pickKind ? h('div', { class: 'pick' }, h('button', { class: 'btn', onclick: () => openPicker(pickKind, text => {
-      b.say = text;
-      if (pickKind === 'hook' && !b.screen.trim()) b.screen = text;
-      touch(); rerender();
-      const say = $('#app').querySelectorAll('.card')[i].querySelector('textarea');
-      if (!selectBlank(say, 0)) say.focus();
-    }) }, pickKind === 'hook' ? '☰ Pick a hook' : '☰ Pick a CTA')) : null,
-    h('div', { class: 'fields' },
-      field('say', 'Say', b.kind === 'hook' ? 'The first words out of your mouth…' : 'What you say…'),
-      field('screen', 'On screen', 'Text overlay (optional)'),
-      field('shot', 'Shot', 'What the camera shows (optional)')));
+    h('div', { class: 'beat-grid' },
+      h('div', { style: 'min-width:0' },
+        h('div', { class: 'beat-head' },
+          h('span', { class: 'beat-num' }, i + 1),
+          h('input', { class: 'text beat-label', value: b.label, 'aria-label': 'Beat name',
+            oninput: e => { b.label = e.target.value; touch(); } }),
+          badge,
+          h('span', { class: 'timing' }),
+          h('input', { class: 'text secs', type: 'number', min: 0, max: 600, value: b.secs, title: 'Seconds', 'aria-label': 'Seconds',
+            oninput: e => { b.secs = Math.max(0, Number(e.target.value) || 0); updateMeta(); touch(); } }),
+          h('button', { class: 'btn ghost', title: 'Move up', disabled: i === 0, onclick: () => move(-1) }, '↑'),
+          h('button', { class: 'btn ghost', title: 'Move down', disabled: i === s.beats.length - 1, onclick: () => move(1) }, '↓'),
+          h('button', { class: 'btn ghost danger', title: 'Delete beat', onclick: remove }, '✕')),
+        b.tip ? h('div', { class: 'tip' }, b.tip) : null,
+        h('div', { class: 'say-box' }, say)),
+      patternsPanel(b, addPattern)));
   updateBadge();
   return card;
 }
 
-/* ---- Picker modal (hooks / CTAs) ---- */
+/* ---- Patterns beside each beat ---- */
 
-function openPicker(kind, onPick) {
-  const items = kind === 'hook' ? HOOKS : CTAS;
-  const types = kind === 'hook' ? HOOK_TYPES : CTA_TYPES;
-  const st = { query: '', type: 'all' };
-  const body = h('div', { class: 'modal-body stack' });
+const patFilter = new Map();   // beat id → chosen chip, for this visit only
+const PAT_PAGE = 12;
+
+function patternsPanel(b, onAdd) {
+  const list = h('div', { class: 'stack', style: 'margin-top:0' });
   const chips = h('div', { class: 'chips' });
-  const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
-  const onKey = e => { if (e.key === 'Escape') close(); };
+  const kind = b.kind === 'hook' || b.kind === 'cta' ? b.kind : 'body';
+  let limit = PAT_PAGE;
+
+  const item = (text, src) => h('button', { class: 'pat', title: 'Add under your text', onclick: () => onAdd(text) },
+    h('span', null, withBlanks(text), src ? h('span', { class: 'src' }, src) : null),
+    h('span', { class: 'add' }, '+ Add'));
+  const more = (n, all) => n > limit ? h('button', { class: 'btn ghost', onclick: () => { limit += PAT_PAGE * 2; draw(); } },
+    `Show ${Math.min(n - limit, PAT_PAGE * 2)} more of ${all}`) : null;
 
   const draw = () => {
-    chips.replaceChildren(...[['all', 'All'], ...Object.entries(types)].map(([k, label]) =>
-      h('button', { class: st.type === k ? 'on' : '', onclick: () => { st.type = k; draw(); } }, label)));
-    const shown = filterItems(items, st.query, st.type);
-    body.replaceChildren(...(shown.length ? shown.map(it => h('button', { class: 'card pick-item', onclick: () => { close(); onPick(it.text); } },
-      h('div', { class: 'item-text' }, withBlanks(it.text)),
-      h('div', { class: 'example' }, 'e.g. ' + it.example))) : [h('p', { class: 'muted' }, 'Nothing matches.')]));
+    if (kind === 'body') {
+      const plant = patFilter.get(b.id) || 'all';
+      chips.replaceChildren(...[['all', 'All plants'], ...Object.entries(PLANTS)].map(([k, label]) =>
+        h('button', { class: plant === k ? 'on' : '', onclick: () => { patFilter.set(b.id, k); limit = PAT_PAGE; draw(); } }, label)));
+      const st = startersFor(b.label);
+      const lines = bankLinesFor(b.label).filter(x => plant === 'all' || x.plant === plant);
+      list.replaceChildren(
+        h('div', { class: 'pat-head' }, st.heading),
+        h('div', { class: 'pat-list', style: 'max-height:none' }, st.items.map(t => item(t))),
+        h('div', { class: 'pat-head' }, `From the Content bank (${lines.length})`),
+        lines.length ? h('div', { class: 'pat-list' }, lines.slice(0, limit).map(x => item(x.text, `${PLANTS[x.plant] || x.plant} · ${x.title}`)), more(lines.length, lines.length))
+          : h('p', { class: 'muted small', style: 'margin:0' }, 'No bank lines for a beat with this name. The starters above still work.'));
+    } else {
+      const types = kind === 'hook' ? HOOK_TYPES : CTA_TYPES;
+      const all = kind === 'hook' ? [...HOOKS.filter(x => x.from), ...HOOKS.filter(x => !x.from)] : CTAS;
+      const f = patFilter.get(b.id) || 'all';
+      const opts = [['all', 'All'], ...(kind === 'hook' ? [['stars', '★ Stars']] : []), ...Object.entries(types)];
+      chips.replaceChildren(...opts.map(([k, label]) =>
+        h('button', { class: f === k ? 'on' : '', onclick: () => { patFilter.set(b.id, k); limit = PAT_PAGE; draw(); } }, label)));
+      const shown = all.filter(x => f === 'all' || (f === 'stars' ? x.from : x.type === f));
+      list.replaceChildren(
+        h('div', { class: 'pat-head' }, `${kind === 'hook' ? 'Hook' : 'CTA'} patterns (${shown.length})`),
+        h('div', { class: 'pat-list' }, shown.slice(0, limit).map(x => item(x.text, x.from ? '★ ' + x.from : 'e.g. ' + x.example)), more(shown.length, shown.length)));
+    }
   };
-
-  const search = h('input', { class: 'text', placeholder: 'Search…', oninput: e => { st.query = e.target.value; draw(); } });
-  const overlay = h('div', { class: 'overlay', onclick: e => { if (e.target === overlay) close(); } },
-    h('div', { class: 'modal' },
-      h('div', { class: 'modal-head stack' },
-        h('div', { class: 'row' }, h('strong', null, kind === 'hook' ? 'Pick a hook' : 'Pick a CTA'), h('span', { class: 'spacer' }),
-          h('button', { class: 'btn ghost', onclick: close }, 'Close')),
-        search, chips),
-      body));
-  document.body.append(overlay);
-  document.addEventListener('keydown', onKey);
-  draw(); search.focus();
+  draw();
+  const wide = window.matchMedia('(min-width: 801px)').matches;
+  return h('details', { class: 'patterns', open: wide }, h('summary', null, 'Patterns ▾'), chips, list);
 }
 
 function filterItems(items, query, type) {
