@@ -12,6 +12,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import dev.zakyymuh.timebox.ui.icons.Glyph
+import dev.zakyymuh.timebox.ui.icons.Glyphs
+import dev.zakyymuh.timebox.ui.icons.IconButtonRound
+import dev.zakyymuh.timebox.ui.icons.vector
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,10 +53,10 @@ import java.time.format.DateTimeFormatter
 
 private val moveDate = DateTimeFormatter.ofPattern("d MMM yyyy")
 
-/** "🏠 Indoor", as a chip or a button reads it. */
-val Location.named: String get() = "$icon $label"
+/** "Indoor", as a chip or a button reads it; the icon is drawn beside it. */
+val Location.named: String get() = label
 
-/** All · 🏠 Indoor · 🪴 Farm. [selected] null is All. */
+/** All, Indoor, Farm. [selected] null is All. */
 @Composable
 fun LocationFilter(selected: Location?, onPick: (Location?) -> Unit, modifier: Modifier = Modifier) {
     Row(
@@ -57,7 +64,7 @@ fun LocationFilter(selected: Location?, onPick: (Location?) -> Unit, modifier: M
         modifier = modifier.horizontalScroll(rememberScrollState()),
     ) {
         Choice("All", selected = selected == null) { onPick(null) }
-        Location.entries.forEach { place -> Choice(place.named, selected = selected == place) { onPick(place) } }
+        Location.entries.forEach { place -> Choice(place.named, selected = selected == place, icon = place.vector) { onPick(place) } }
     }
 }
 
@@ -65,11 +72,7 @@ fun LocationFilter(selected: Location?, onPick: (Location?) -> Unit, modifier: M
 @Composable
 fun LocationIcon(location: Location?, modifier: Modifier = Modifier) {
     if (location == null) return
-    Text(
-        location.icon,
-        style = Small,
-        modifier = modifier.semantics { contentDescription = location.label },
-    )
+    Glyph(location.vector, modifier, tint = Fresh.InkSoft, size = 16.dp, description = location.label)
 }
 
 /**
@@ -82,7 +85,7 @@ fun SelectionBar(count: Int, onClose: () -> Unit, onMove: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 16.dp),
     ) {
-        RoundButton("✕", onClick = onClose, description = "Stop selecting")
+        IconButtonRound(Glyphs.Close, onClick = onClose, description = "Stop selecting")
         Spacer(Modifier.width(14.dp))
         Text(
             "$count selected",
@@ -127,7 +130,7 @@ fun MoveDialog(
             Column {
                 if (choices.size > 1) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        choices.forEach { place -> Choice(place.named, selected = to == place) { to = place } }
+                        choices.forEach { place -> Choice(place.named, selected = to == place, icon = place.vector) { to = place } }
                     }
                     Spacer(Modifier.height(12.dp))
                 }
@@ -157,7 +160,14 @@ fun LocationRow(location: Location, onMove: (() -> Unit)?, modifier: Modifier = 
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier,
     ) {
-        Pill(location.named, color = Fresh.Card)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.clip(CircleShape).background(Fresh.Card).padding(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+            Glyph(location.vector, size = 16.dp)
+            Spacer(Modifier.width(6.dp))
+            Text(location.named, style = Small, color = Fresh.Ink)
+        }
         if (onMove != null) {
             Pill(
                 "Move to ${location.other.named}",
@@ -182,7 +192,7 @@ fun MovesSection(name: String, moves: List<Move>, onDelete: ((Move) -> Unit)?, m
         moves.forEach { move ->
             SoftCard(corner = 20.dp, modifier = Modifier.padding(bottom = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(move.location.icon, style = MaterialTheme.typography.titleLarge)
+                    Glyph(move.location.vector, size = 24.dp, description = move.location.label)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -190,14 +200,11 @@ fun MovesSection(name: String, moves: List<Move>, onDelete: ((Move) -> Unit)?, m
                             style = MaterialTheme.typography.titleMedium,
                             color = Fresh.Ink,
                         )
-                        Text(
-                            listOf(move.movedOn.format(moveDate), move.note).filter { it.isNotBlank() }.joinToString(" · "),
-                            style = Small,
-                            color = Fresh.InkSoft,
-                        )
+                        Text(move.movedOn.format(moveDate), style = Small, color = Fresh.InkSoft)
+                        if (move.note.isNotBlank()) Text(move.note, style = Small, color = Fresh.InkSoft)
                     }
                     if (onDelete != null && Moves.canDelete(move)) {
-                        RoundButton("✕", onClick = { deleting = move }, container = Fresh.Page, size = 36.dp, description = "Delete this move")
+                        IconButtonRound(Glyphs.Close, onClick = { deleting = move }, container = Fresh.Page, size = 36.dp, description = "Delete this move")
                     }
                 }
             }
@@ -220,10 +227,10 @@ fun MovesSection(name: String, moves: List<Move>, onDelete: ((Move) -> Unit)?, m
     }
 }
 
-/** A new plant's place: 🏠 Indoor or 🪴 Farm. */
+/** A new plant's place: Indoor or Farm. */
 @Composable
 fun LocationPicker(selected: Location, onPick: (Location) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Location.entries.forEach { place -> Choice(place.named, selected = selected == place) { onPick(place) } }
+        Location.entries.forEach { place -> Choice(place.named, selected = selected == place, icon = place.vector) { onPick(place) } }
     }
 }

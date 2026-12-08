@@ -122,12 +122,12 @@ data class DictionaryRow(
     /** Owned and wished plants of this species, in collection order; never sold ones. */
     val plantIds: List<Long>,
 ) {
-    /** "3 owned (🏠2 🪴1) · 💭1"; empty when there are none left. */
+    /** "3 owned, 2 indoor and 1 at the farm. 1 wished"; empty when there are none left. */
     val counts: String
         get() = listOfNotNull(
-            if (owned > 0) "$owned owned (${Location.INDOOR.icon}$indoor ${Location.FARM.icon}$farm)" else null,
-            if (wished > 0) "💭$wished" else null,
-        ).joinToString(" · ")
+            if (owned > 0) "$owned owned, $indoor indoor and $farm at the farm" else null,
+            if (wished > 0) "$wished wished" else null,
+        ).joinToString(". ")
 }
 
 object Dictionary {

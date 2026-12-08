@@ -5,8 +5,8 @@ import dev.zakyymuh.timebox.core.dictionary.SpeciesName
 
 /**
  * Plants used to have a name of their own beside their species. Now the species is the title,
- * so an old plant is moved over once, losing nothing:
- * - with a species, that is the title; a different old name goes to the top of the notes;
+ * so an old plant is moved over once:
+ * - with a species, that is the title and the old name is dropped;
  * - with none, the old name becomes the species: the dictionary's spelling when it knows
  *   that exact name, else as typed, first word the genus.
  */
@@ -17,8 +17,7 @@ object DexRename {
         val oldName = name.trim()
         val given = species.trim()
         val newSpecies = given.ifBlank { known(oldName) ?: typed(oldName) }
-        val kept = if (oldName.isBlank() || same(oldName, newSpecies)) note else withWasCalled(oldName, note)
-        return Renamed(name = newSpecies, species = newSpecies, note = kept)
+        return Renamed(name = newSpecies, species = newSpecies, note = note)
     }
 
     /** The dictionary's name for [typed], only on an exact or alias match: no guessing. */
@@ -33,10 +32,9 @@ object DexRename {
         return SpeciesName.join(SpeciesName.tidyGenus(parts.genus), SpeciesName.tidySpecies(parts.species))
     }
 
-    private fun same(a: String, b: String) = SpeciesCatalog.normalize(a) == SpeciesCatalog.normalize(b)
+    /** Takes out the "Was called: …" lines an earlier version of this move put in the notes. */
+    fun withoutWasCalled(note: String): String =
+        note.lines().filterNot { it.startsWith(WAS_CALLED) }.joinToString("\n").trim()
 
-    private fun withWasCalled(oldName: String, note: String): String {
-        val line = "Was called: $oldName"
-        return if (note.isBlank()) line else "$line\n${note.trim()}"
-    }
+    private const val WAS_CALLED = "Was called: "
 }

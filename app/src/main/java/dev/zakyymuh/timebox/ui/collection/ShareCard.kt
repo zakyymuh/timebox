@@ -138,13 +138,12 @@ object ShareCard {
         context.startActivity(Intent.createChooser(send, "Share $title"))
     }
 
-    /** [photo] cropped to fill [box] with rounded corners; a pot on pastel when there is none. */
+    /** [photo] cropped to fill [box] with rounded corners; plain pastel when there is none. */
     private fun drawPhoto(canvas: Canvas, photo: Bitmap?, box: RectF) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         if (photo == null) {
             paint.color = PASTEL
             canvas.drawRoundRect(box, RADIUS, RADIUS, paint)
-            canvas.drawText("🪴", box.centerX(), box.centerY() + box.width() * 0.09f, text(box.width() * 0.26f, INK))
             return
         }
         // A square photo was framed as it should be seen: shown whole, on pastel, never cut again.

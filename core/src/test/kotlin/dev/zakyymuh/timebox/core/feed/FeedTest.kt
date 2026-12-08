@@ -69,7 +69,7 @@ class FeedTest {
         val posts = Feed.activity(listOf(listed, moved, died), listOf(sale), moves, today)
         assertEquals(listOf(PostKind.DIED, PostKind.FOR_SALE, PostKind.MOVED, PostKind.SOLD), posts.map { it.kind })
         assertEquals("root rot", posts[0].items.single().line)
-        assertEquals("🏠 Indoor → 🪴 Farm · more sun", posts[2].items.single().line)
+        assertEquals("Indoor to Farm, more sun", posts[2].items.single().line)
         assertNull(posts[3].items.single().entry)
         assertEquals("Gone one", posts[3].items.single().name)
     }

@@ -210,7 +210,7 @@ fun FrameDialog(uris: List<Uri>, onDone: (List<Pair<Uri, RectF?>>) -> Unit, onCa
                         if (last) onDone(uris.zip(squares.toList())) else index++
                     },
                 ) {
-                    Text(if (last) "Done" else "Next →", color = Fresh.GreenDeep, fontWeight = FontWeight.Bold)
+                    Text(if (last) "Done" else "Next", color = Fresh.GreenDeep, fontWeight = FontWeight.Bold)
                 }
             }
             Spacer(Modifier.weight(1f))

@@ -1,5 +1,8 @@
 package dev.zakyymuh.timebox.ui.plants
 
+import dev.zakyymuh.timebox.ui.icons.Glyph
+import dev.zakyymuh.timebox.ui.icons.Glyphs
+import dev.zakyymuh.timebox.ui.icons.IconButtonRound
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -152,9 +155,9 @@ fun PlantsScreen(
                 return@Column
             }
             TopBar(title = "Plants", onBack = onBack) {
-                RoundButton("📖", onClick = onEncyclopedia, description = "Dictionary")
+                IconButtonRound(Glyphs.Dictionary, onClick = onEncyclopedia, description = "Dictionary")
                 Spacer(Modifier.width(8.dp))
-                RoundButton("🗓", onClick = onCalendar, description = "Calendar")
+                IconButtonRound(Glyphs.Calendar, onClick = onCalendar, description = "Calendar")
             }
             LocationFilter(place, onPick = viewModel::setPlace, modifier = Modifier.padding(bottom = 12.dp))
 
@@ -250,7 +253,7 @@ private fun PickLine(plant: Plant, picked: Boolean, onClick: () -> Unit) {
             LocationIcon(plant.location)
             if (picked) {
                 Spacer(Modifier.width(10.dp))
-                Text("✓", style = MaterialTheme.typography.titleMedium, color = Fresh.GreenDeep)
+                Glyph(Glyphs.Check, tint = Fresh.GreenDeep, description = "Picked")
             }
         }
     }
@@ -434,5 +437,5 @@ private fun PlantLine(row: PlantRow, act: Actions) {
 
 @Composable
 private fun WaterEarly(row: PlantRow, onWater: (Long) -> Unit) {
-    RoundButton("💧", onClick = { onWater(row.plant.id) }, container = Fresh.Page, description = "Watered ${row.plant.name} early")
+    IconButtonRound(Glyphs.Water, onClick = { onWater(row.plant.id) }, container = Fresh.Page, tint = Fresh.GreenDeep, description = "Watered ${row.plant.name} early")
 }

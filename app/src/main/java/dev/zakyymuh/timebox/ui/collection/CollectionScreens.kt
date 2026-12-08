@@ -1,5 +1,9 @@
 package dev.zakyymuh.timebox.ui.collection
 
+import dev.zakyymuh.timebox.ui.icons.Glyph
+import dev.zakyymuh.timebox.ui.icons.Glyphs
+import dev.zakyymuh.timebox.ui.icons.IconButtonRound
+import dev.zakyymuh.timebox.ui.icons.vector
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -192,7 +196,7 @@ fun CollectionScreen(
                     SelectionBar(picked.size, onClose = { picked = emptyList() }, onMove = { moving = true })
                 } else {
                     TopBar(title = "My plants", onBack = onBack) {
-                        RoundButton("📖", onClick = onDictionary, size = 40.dp, description = "Dictionary")
+                        IconButtonRound(Glyphs.Dictionary, onClick = onDictionary, size = 40.dp, description = "Dictionary")
                         Spacer(Modifier.width(8.dp))
                         if (all != null) {
                             // Price is only kept for wishes, so the collection sorts by date or name.
@@ -219,11 +223,11 @@ fun CollectionScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
             ) {
-                Choice("★ Starred", selected = starredOnly) { starredOnly = !starredOnly }
+                Choice("Starred", selected = starredOnly, icon = if (starredOnly) Glyphs.Star else Glyphs.StarOutline) { starredOnly = !starredOnly }
                 // The place chips sit in this same row (a scroll inside a scroll would not measure).
                 if (!wishlist) {
                     Choice("All", selected = place == null) { place = null }
-                    Location.entries.forEach { at -> Choice(at.named, selected = place == at) { place = at } }
+                    Location.entries.forEach { at -> Choice(at.named, selected = place == at, icon = at.vector) { place = at } }
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -286,7 +290,7 @@ private fun DexGrid(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "Tap ☆ on a plant to star it.",
+                "Tap the star on a plant to keep it here.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Fresh.InkSoft.copy(alpha = 0.6f),
             )
@@ -321,8 +325,9 @@ private fun DexGrid(
                     item(key = "gone", span = { GridItemSpan(maxLineSpan) }) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
                             Box(Modifier.weight(1f).height(1.dp).background(Fresh.InkSoft.copy(alpha = 0.25f)))
+                            Glyph(Glyphs.Died, tint = Fresh.InkSoft, size = 16.dp, modifier = Modifier.padding(start = 12.dp))
                             Text(
-                                "🥀 Gone · ${gone.size}",
+                                "Gone, ${gone.size}",
                                 style = Label,
                                 color = Fresh.InkSoft,
                                 modifier = Modifier.padding(horizontal = 12.dp),
@@ -339,12 +344,19 @@ private fun DexGrid(
     }
 }
 
-/** "↕ Newest": opens the choice of order. */
+/** The order, e.g. Newest: opens the choice of order. */
 @Composable
 private fun SortMenu(sort: DexSort, sorts: List<DexSort>, onPick: (DexSort) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        Pill("↕  ${sort.label}", color = Fresh.Card, modifier = Modifier.clip(CircleShape).clickable { open = true })
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.clip(CircleShape).background(Fresh.Card).clickable { open = true }.padding(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+            Glyph(Glyphs.Sort, size = 16.dp)
+            Spacer(Modifier.width(6.dp))
+            Text(sort.label, style = Small, color = Fresh.Ink)
+        }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = Fresh.Page) {
             sorts.forEach { option ->
                 DropdownMenuItem(
@@ -396,13 +408,12 @@ internal fun DexCard(
                 StarButton(entry.starred, onStar, Modifier.align(Alignment.TopEnd).padding(4.dp))
             }
             if (picked) {
-                Text(
-                    "✓",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
-                    textAlign = TextAlign.Center,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(28.dp).clip(CircleShape).background(Fresh.Green),
-                )
+                ) {
+                    Glyph(Glyphs.Check, tint = Color.White, size = 18.dp, description = "Picked")
+                }
             }
         }
         Column(Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
@@ -438,7 +449,7 @@ internal fun DexCard(
     }
 }
 
-/** One plant: its photo diary (swipe; 📷 adds one with a note), number, when you got it, notes, and its encyclopedia page. */
+/** One plant as a post: its photo diary, actions (star, add a photo, share, move), notes as the caption, and its facts. */
 @Composable
 fun DexDetailScreen(
     viewModel: DexDetailViewModel,
@@ -513,7 +524,6 @@ fun DexDetailScreen(
                 {
                     editing = null
                     viewModel.setCover(shot.id)
-                    Toast.makeText(context, "Set as the default picture", Toast.LENGTH_SHORT).show()
                 }
             } else {
                 null
@@ -546,7 +556,7 @@ fun DexDetailScreen(
             onConfirm = { count ->
                 repotting = false
                 viewModel.repot(count, removeOld) { added ->
-                    Toast.makeText(context, "$added plants added from ${parent.name} 🌱", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "$added plants added from ${parent.name}", Toast.LENGTH_SHORT).show()
                 }
             },
             onDismiss = { repotting = false },
@@ -578,7 +588,6 @@ fun DexDetailScreen(
             onSave = { asking ->
                 listing = false
                 viewModel.setForSale(true, asking)
-                Toast.makeText(context, "${listable.name} is up for sale 💲", Toast.LENGTH_SHORT).show()
                 onBack()
             },
             onDismiss = { listing = false },
@@ -606,7 +615,6 @@ fun DexDetailScreen(
                 selling = false
                 viewModel.sold(negotiated) { kept ->
                     if (kept) {
-                        Toast.makeText(context, "Sold! 💲", Toast.LENGTH_SHORT).show()
                         onBack()
                     } else {
                         Toast.makeText(context, "Couldn't save that sale", Toast.LENGTH_SHORT).show()
@@ -641,7 +649,6 @@ fun DexDetailScreen(
             onSave = { on, note ->
                 dying = false
                 viewModel.markDied(on, note)
-                Toast.makeText(context, "Rest in peace, ${living.name} 🥀", Toast.LENGTH_SHORT).show()
             },
             onDismiss = { dying = false },
         )
@@ -652,126 +659,63 @@ fun DexDetailScreen(
 
     Scaffold(containerColor = Fresh.Page) { insets ->
         Column(
-            Modifier.padding(insets).padding(horizontal = 20.dp).fillMaxSize().verticalScroll(rememberScrollState()),
+            Modifier.padding(insets).padding(horizontal = 16.dp).fillMaxSize().verticalScroll(rememberScrollState()),
         ) {
             val e = state.entry
-            // Up for sale: on the Sales shelf, with no Edit, Repot, Breed or $.
+            // Up for sale: on the Sales shelf, with no Edit, Repot, Breed or sale button.
             val onShelf = e != null && e.inCollection && e.forSale
-            TopBar(title = "", onBack = onBack) {
-                // A sold plant's page is read-only: no Edit, no new photos, no note changes.
-                if (e != null && !e.readOnly && !onShelf) {
-                    Pill("Edit", color = Fresh.Card, modifier = Modifier.clickable(onClick = onEdit))
-                }
-            }
+            TopBar(title = "", onBack = onBack)
             if (e == null) return@Column
 
-            PhotoDiary(
-                shots ?: emptyList(),
-                wished = !e.owned,
-                onAdd = pick.takeUnless { e.readOnly },
-                onEditNote = if (e.readOnly) null else { shot -> editing = shot },
-                cover = e.photo,
-                framed = onShelf,
-                onShare = if (onShelf) {
-                    { file -> scope.launch { ShareCard.sharePlantForSale(context, file, e.name, e.askingPrice, shareSubtitle(e)) } }
-                } else {
-                    null
-                },
-            )
-            val diedOn = e.diedOn
-            if (e.died && diedOn != null) {
-                SoftCard(color = Fresh.Card, corner = 20.dp, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("🥀  Died on ${diedOn.format(sinceFormat)}", style = MaterialTheme.typography.titleMedium, color = Fresh.Ink)
-                            if (e.diedNote.isNotBlank()) Text(e.diedNote, style = MaterialTheme.typography.bodyMedium, color = Fresh.InkSoft)
-                        }
-                        TextButton(onClick = { viewModel.undoDied() }) { Text("Undo", color = Fresh.GreenDeep) }
-                    }
-                }
-            }
-            origin?.let { OriginCard(it, onOpenPlant, Modifier.fillMaxWidth().padding(top = 12.dp), died = diedIds) }
-
-            Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(top = 18.dp)) {
-                Text(e.name, style = MaterialTheme.typography.headlineLarge, color = Fresh.Ink, modifier = Modifier.weight(1f))
-                StarButton(e.starred, onClick = { viewModel.setStarred(!e.starred) }, onPage = true)
-            }
-            if (e.species.isNotBlank()) {
-                // Tap for the species' dictionary page: care, and the other plants of it.
-                Text(
-                    if (e.species.trim() == e.name.trim()) "In the dictionary  →" else "${e.species}  →",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = Fresh.GreenDeep,
-                    modifier = Modifier.clickable { onOpenSpecies(Dictionary.keyOf(e.species)) },
-                )
-                SpeciesCatalog.find(e.species)?.let { s ->
-                    Text("${s.sunIcons} · ${s.gritIcons} · ${s.habitat.label}", style = Small, color = Fresh.InkSoft)
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            val soldOn = e.soldOn
-            Pill(
-                text = when {
-                    soldOn != null -> "Sold on ${soldOn.format(sinceFormat)}"
-                    diedOn != null -> "Died on ${diedOn.format(sinceFormat)}"
-                    e.owned -> e.acquired?.let { "In your collection since ${it.format(sinceFormat)}" } ?: "In your collection"
-                    else -> "On your wishlist"
-                },
-                color = if (e.inCollection) Fresh.Pastel else Fresh.Card,
-                textColor = if (e.inCollection) Fresh.GreenDeep else Fresh.InkSoft,
-            )
-            // Where it lives; a sold plant keeps its last place but can't move.
-            e.location?.let { at ->
-                LocationRow(
-                    at,
-                    onMove = if (e.inCollection) ({ moving = true }) else null,
-                    modifier = Modifier.padding(top = 10.dp),
-                )
-            }
-            if (onShelf) {
-                // Tap to change the asking price.
-                SoftCard(
-                    color = Fresh.Pastel,
-                    corner = 20.dp,
-                    onClick = { pricing = true },
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                ) {
-                    Text("Asking price", style = Label, color = Fresh.GreenDeep.copy(alpha = 0.75f))
-                    Text(
-                        e.askingPrice?.let { Money.rupiah(it) } ?: "No price set",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = Fresh.GreenDeep,
+            // The plant as one post: header, photo, actions, caption, then its facts, one per line.
+            Column(Modifier.fillMaxWidth().clip(PostShape).background(Fresh.Card)) {
+                PostHeader(e, onEdit = if (!e.readOnly && !onShelf) onEdit else null)
+                Box(Modifier.padding(horizontal = 8.dp)) {
+                    PhotoDiary(
+                        shots ?: emptyList(),
+                        wished = !e.owned,
+                        onAdd = null,
+                        onEditNote = if (e.readOnly) null else { shot -> editing = shot },
+                        cover = e.photo,
+                        framed = onShelf,
+                        onShare = if (onShelf) {
+                            { file -> scope.launch { ShareCard.sharePlantForSale(context, file, e.name, e.askingPrice, shareSubtitle(e)) } }
+                        } else {
+                            null
+                        },
                     )
-                    val since = e.forSaleSince
-                    if (since != null) {
-                        Text("For sale since ${since.format(sinceFormat)}", style = Small, color = Fresh.GreenDeep.copy(alpha = 0.75f))
+                }
+                PostActions(
+                    starred = e.starred,
+                    onStar = { viewModel.setStarred(!e.starred) },
+                    onAddPhoto = pick.takeUnless { e.readOnly },
+                    onShare = if (onShelf) {
+                        null
+                    } else {
+                        { scope.launch { ShareCard.sharePlant(context, e.photo, e.name, shareSubtitle(e)) } }
+                    },
+                    onMove = if (e.inCollection && e.location != null) ({ moving = true }) else null,
+                    onDictionary = e.species.takeIf { it.isNotBlank() }?.let { sp -> { onOpenSpecies(Dictionary.keyOf(sp)) } },
+                )
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 18.dp)) {
+                    if (e.note.isNotBlank()) {
+                        Text(e.note, style = MaterialTheme.typography.bodyLarge, color = Fresh.Ink, modifier = Modifier.padding(bottom = 14.dp))
+                    }
+                    PostFacts(
+                        e,
+                        onPrice = if (onShelf) ({ pricing = true }) else null,
+                        onUndoDied = { viewModel.undoDied() },
+                        onSpecies = { onOpenSpecies(Dictionary.keyOf(e.species)) },
+                    )
+                    origin?.let { OriginLine(it, onOpenPlant, Modifier.padding(top = 12.dp), died = diedIds) }
+                    val info = Encyclopedia.matching(e.name) ?: e.species.takeIf { it.isNotBlank() }?.let(Encyclopedia::matching)
+                    if (info != null) {
+                        FactLine(Glyphs.Dictionary, "Read about ${info.name}", link = true, onClick = { onOpenEntry(info.id) }, modifier = Modifier.padding(top = 10.dp))
                     }
                 }
             }
-            if (!e.owned) {
-                Dex.price(e.priceLow, e.priceHigh)?.let { price ->
-                    SoftCard(color = Fresh.Pastel, corner = 20.dp, modifier = Modifier.padding(top = 12.dp)) {
-                        Text("Price seen", style = Label, color = Fresh.GreenDeep.copy(alpha = 0.75f))
-                        Text(price, style = MaterialTheme.typography.titleLarge, color = Fresh.GreenDeep)
-                    }
-                }
-            }
 
-            if (e.note.isNotBlank()) {
-                SoftCard(corner = 20.dp, modifier = Modifier.padding(top = 16.dp)) {
-                    Text(e.note, style = MaterialTheme.typography.bodyMedium, color = Fresh.Ink)
-                }
-            }
-
-            val info = Encyclopedia.matching(e.name) ?: e.species.takeIf { it.isNotBlank() }?.let(Encyclopedia::matching)
-            if (info != null) {
-                SoftCard(color = Fresh.Pastel, corner = 20.dp, onClick = { onOpenEntry(info.id) }, modifier = Modifier.padding(top = 12.dp)) {
-                    Text("📖  Read about ${info.name} →", style = MaterialTheme.typography.titleMedium, color = Fresh.GreenDeep)
-                    Text("Sun, water and care tips", style = Label, color = Fresh.GreenDeep.copy(alpha = 0.75f))
-                }
-            }
-
-            PlantList("Children", children, onOpenPlant, Modifier.padding(top = 20.dp))
+            PlantList("Children", children, onOpenPlant, Modifier.padding(top = 24.dp))
 
             MovesSection(
                 e.name,
@@ -792,10 +736,7 @@ fun DexDetailScreen(
                 }
                 // Quiet on purpose, but still a real button with a full touch target.
                 TextButton(
-                    onClick = {
-                        viewModel.setForSale(false, e.askingPrice)
-                        Toast.makeText(context, "Back in your collection", Toast.LENGTH_SHORT).show()
-                    },
+                    onClick = { viewModel.setForSale(false, e.askingPrice) },
                     modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp).heightIn(min = 44.dp),
                 ) {
                     Text("Cancel sale", color = Fresh.InkSoft, fontSize = 14.sp)
@@ -810,7 +751,9 @@ fun DexDetailScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = Fresh.Ink, contentColor = Fresh.Page),
                         modifier = Modifier.weight(1f).height(56.dp),
                     ) {
-                        Text("🪴  Repot", style = MaterialTheme.typography.labelLarge)
+                        Glyph(Glyphs.Plant, tint = Fresh.Page, size = 20.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Repot", style = MaterialTheme.typography.labelLarge)
                     }
                     OutlinedButton(
                         onClick = onBreed,
@@ -818,23 +761,19 @@ fun DexDetailScreen(
                         border = BorderStroke(1.5.dp, Fresh.Ink),
                         modifier = Modifier.weight(1f).height(56.dp),
                     ) {
-                        Text("❤️  Breed", style = MaterialTheme.typography.labelLarge, color = Fresh.Ink)
+                        Glyph(Glyphs.Breed, tint = Fresh.Ink, size = 20.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Breed", style = MaterialTheme.typography.labelLarge, color = Fresh.Ink)
                     }
-                    // $: put it up for sale. A fixed circle beside the two wide buttons.
+                    // Put it up for sale: a fixed circle beside the two wide buttons.
                     OutlinedButton(
                         onClick = { listing = true },
                         shape = CircleShape,
                         border = BorderStroke(1.5.dp, Fresh.Green),
                         contentPadding = PaddingValues(0.dp),
-                        modifier = Modifier.size(56.dp).semantics { contentDescription = "Put up for sale" },
+                        modifier = Modifier.size(56.dp),
                     ) {
-                        Text(
-                            "\$",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = Fresh.Ink,
-                            modifier = Modifier.clearAndSetSemantics {},
-                        )
+                        Glyph(Glyphs.Sale, tint = Fresh.Ink, description = "Put up for sale")
                     }
                 }
             }
@@ -844,7 +783,9 @@ fun DexDetailScreen(
                     onClick = { dying = true },
                     modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp).heightIn(min = 44.dp),
                 ) {
-                    Text("🥀  Mark as died", color = Fresh.InkSoft, fontSize = 14.sp)
+                    Glyph(Glyphs.Died, tint = Fresh.InkSoft, size = 18.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Mark as died", color = Fresh.InkSoft, fontSize = 14.sp)
                 }
             }
             if (!e.owned) {
@@ -865,6 +806,142 @@ fun DexDetailScreen(
         }
     }
 }
+
+private val PostShape = RoundedCornerShape(28.dp)
+
+/** The post's head: the plant's title, where it stands now, and Edit. */
+@Composable
+private fun PostHeader(e: DexEntry, onEdit: (() -> Unit)?) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(e.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = Fresh.Ink)
+            val soldOn = e.soldOn
+            val diedOn = e.diedOn
+            Text(
+                when {
+                    soldOn != null -> "Sold"
+                    diedOn != null -> "Died"
+                    e.forSale -> "For sale"
+                    e.owned -> e.location?.label ?: "In your collection"
+                    else -> "On your wishlist"
+                },
+                style = Small,
+                color = Fresh.InkSoft,
+            )
+        }
+        if (onEdit != null) {
+            IconButtonRound(Glyphs.Edit, onClick = onEdit, description = "Edit", container = Fresh.Card, size = 44.dp)
+        }
+    }
+}
+
+/** Under the photo, like a post's row of actions: star, add a photo, share and move; the dictionary at the end. */
+@Composable
+private fun PostActions(
+    starred: Boolean,
+    onStar: () -> Unit,
+    onAddPhoto: (() -> Unit)?,
+    onShare: (() -> Unit)?,
+    onMove: (() -> Unit)?,
+    onDictionary: (() -> Unit)?,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
+        PostAction(
+            if (starred) Glyphs.Star else Glyphs.StarOutline,
+            if (starred) "Remove star" else "Star",
+            tint = if (starred) StarGold else Fresh.Ink,
+            onClick = onStar,
+        )
+        onAddPhoto?.let { PostAction(Glyphs.AddPhoto, "Add a photo", onClick = it) }
+        onShare?.let { PostAction(Glyphs.Share, "Share", onClick = it) }
+        onMove?.let { PostAction(Glyphs.Move, "Move", onClick = it) }
+        Spacer(Modifier.weight(1f))
+        onDictionary?.let { PostAction(Glyphs.Dictionary, "Open in the dictionary", onClick = it) }
+    }
+}
+
+@Composable
+private fun PostAction(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, tint: Color = Fresh.Ink, onClick: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = description, onClick = onClick)
+            .semantics { contentDescription = description },
+    ) {
+        Glyph(icon, tint = tint, size = 26.dp)
+    }
+}
+
+/**
+ * The plant's facts, each said once on its own line: since when and where, or sold, died or
+ * wished; its price; and its care, which opens the species.
+ */
+@Composable
+private fun PostFacts(e: DexEntry, onPrice: (() -> Unit)?, onUndoDied: () -> Unit, onSpecies: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val soldOn = e.soldOn
+        val diedOn = e.diedOn
+        when {
+            soldOn != null -> FactLine(Glyphs.Sold, "Sold on ${soldOn.format(sinceFormat)}")
+            diedOn != null -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FactLine(Glyphs.Died, "Died on ${diedOn.format(sinceFormat)}", modifier = Modifier.weight(1f))
+                    TextButton(onClick = onUndoDied) { Text("Undo", color = Fresh.GreenDeep) }
+                }
+                if (e.diedNote.isNotBlank()) Text(e.diedNote, style = MaterialTheme.typography.bodyMedium, color = Fresh.InkSoft, modifier = Modifier.padding(start = 30.dp))
+            }
+            e.owned -> {
+                val place = e.location
+                val since = e.acquired?.format(sinceFormat)
+                FactLine(
+                    place?.vector ?: Glyphs.Plant,
+                    when {
+                        place != null && since != null -> "${place.label} since $since"
+                        place != null -> place.label
+                        since != null -> "Yours since $since"
+                        else -> "In your collection"
+                    },
+                )
+            }
+            else -> Dex.price(e.priceLow, e.priceHigh)?.let { FactLine(Glyphs.Sale, "Seen for $it") }
+        }
+        if (onPrice != null) {
+            val since = e.forSaleSince?.format(sinceFormat)
+            FactLine(
+                Glyphs.Sale,
+                (e.askingPrice?.let { "For sale at ${Money.rupiah(it)}" } ?: "For sale, no price set") + (since?.let { ", since $it" } ?: ""),
+                link = true,
+                onClick = onPrice,
+            )
+        }
+        SpeciesCatalog.find(e.species)?.let { s ->
+            FactLine(Glyphs.Light, "${s.sunIcons}  ${s.gritIcons}  ${s.habitat.label}", onClick = onSpecies)
+        }
+    }
+}
+
+/** One fact: a small icon and its words; [link] shows it in green when it opens something. */
+@Composable
+private fun FactLine(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    text: String,
+    modifier: Modifier = Modifier,
+    link: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .heightIn(min = 32.dp),
+    ) {
+        Glyph(icon, tint = if (link) Fresh.GreenDeep else Fresh.InkSoft, size = 20.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = if (link) Fresh.GreenDeep else Fresh.Ink)
+    }
+}
+
+private val StarGold = Color(0xFFE0A100)
 
 /**
  * Add or edit: photo, name, species and genus, the day you got it, and notes. A new plant
@@ -996,11 +1073,15 @@ fun DexEditScreen(
                 ) {
                     DexPhoto(photo, Modifier.matchParentSize(), wished = !owned, side = 1080, emojiSize = 56.sp, peek = true)
                     if (photo == null) {
-                        Pill(
-                            "📷  Add a photo",
-                            color = Fresh.Page,
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)
+                                .clip(CircleShape).background(Fresh.Page).padding(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Glyph(Glyphs.AddPhoto, size = 16.dp)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Add a photo", style = Small, color = Fresh.Ink)
+                        }
                     }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -1139,7 +1220,7 @@ internal fun KindSwitch(owned: Boolean, onChange: (Boolean) -> Unit, modifier: M
     }
 }
 
-/** ☆ or ★: on a tile's photo, or beside the title on a plant's page ([onPage]). */
+/** The star, outlined or filled: on a tile's photo, or beside the title on a plant's page ([onPage]). */
 @Composable
 private fun StarButton(starred: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, onPage: Boolean = false) {
     Box(
@@ -1151,11 +1232,11 @@ private fun StarButton(starred: Boolean, onClick: () -> Unit, modifier: Modifier
             .semantics { contentDescription = if (starred) "Starred" else "Not starred" },
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            if (starred) "★" else "☆",
-            fontSize = if (onPage) 28.sp else 20.sp,
-            color = when {
-                starred -> Color(0xFFF5B400)
+        Glyph(
+            if (starred) Glyphs.Star else Glyphs.StarOutline,
+            size = if (onPage) 28.dp else 22.dp,
+            tint = when {
+                starred -> StarGold
                 onPage -> Fresh.InkSoft
                 else -> Color.White
             },
@@ -1231,7 +1312,7 @@ private fun NameSuggestions(species: String, genus: String, full: String, onPick
 private fun FullName(full: String) {
     if (full.isBlank()) return
     Text(
-        "→ $full",
+        full,
         style = MaterialTheme.typography.titleMedium,
         fontStyle = FontStyle.Italic,
         color = Fresh.GreenDeep,

@@ -1,5 +1,10 @@
 package dev.zakyymuh.timebox.ui.dashboard
 
+import androidx.compose.ui.graphics.vector.ImageVector
+import dev.zakyymuh.timebox.ui.icons.Glyph
+import dev.zakyymuh.timebox.ui.icons.Glyphs
+import dev.zakyymuh.timebox.ui.icons.IconButtonRound
+import dev.zakyymuh.timebox.ui.icons.vector
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -137,7 +142,7 @@ fun DashboardScreen(
                         color = Fresh.Ink,
                         modifier = Modifier.weight(1f),
                     )
-                    SettingsButton(onClick = { settings = true })
+                    IconButtonRound(Glyphs.Settings, onClick = { settings = true }, description = "Settings", size = 44.dp)
                 }
 
                 Stories(onOpenPlants, onOpenSoil, onOpenLight, onOpenBreeding, onOpenHistory, Modifier.reveal(0, shown))
@@ -152,8 +157,8 @@ fun DashboardScreen(
                         state.next?.let { NextWateringPost(it, onOpenPlants, Modifier.reveal(2, shown)) }
                         state.fact?.let { FactPost(it, onOpenEntry, Modifier.reveal(3, shown)) }
                         if (state.posts.isEmpty()) {
-                            Post("🌱", "Nothing new lately", null, onClick = onRegister, modifier = Modifier.reveal(4, shown)) {
-                                Text("Register a plant →", style = MaterialTheme.typography.titleMedium, color = Fresh.GreenDeep)
+                            Post(Glyphs.Seedling, "Nothing new lately", null, onClick = onRegister, modifier = Modifier.reveal(4, shown)) {
+                                Text("Register a plant", style = MaterialTheme.typography.titleMedium, color = Fresh.GreenDeep)
                             }
                         } else {
                             state.posts.forEachIndexed { i, post ->
@@ -184,16 +189,16 @@ private fun Stories(
         horizontalArrangement = Arrangement.SpaceEvenly,
         modifier = modifier.fillMaxWidth().padding(vertical = 10.dp),
     ) {
-        Story("💧", "Watering", onOpenPlants)
-        Story("🪨", "Soil", onOpenSoil)
-        Story("☀️", "Light", onOpenLight)
-        Story("❤️", "Breeding", onOpenBreeding)
-        Story("📜", "History", onOpenHistory)
+        Story(Glyphs.Water, "Watering", onOpenPlants)
+        Story(Glyphs.Soil, "Soil", onOpenSoil)
+        Story(Glyphs.Light, "Light", onOpenLight)
+        Story(Glyphs.Breed, "Breeding", onOpenBreeding)
+        Story(Glyphs.History, "History", onOpenHistory)
     }
 }
 
 @Composable
-private fun Story(glyph: String, label: String, onClick: () -> Unit) {
+private fun Story(glyph: ImageVector, label: String, onClick: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -211,7 +216,7 @@ private fun Story(glyph: String, label: String, onClick: () -> Unit) {
                 .clip(CircleShape)
                 .background(Fresh.Card),
         ) {
-            Text(glyph, fontSize = 24.sp)
+            Glyph(glyph, tint = Fresh.GreenDeep, size = 26.dp)
         }
         Text(label, style = Small, color = Fresh.Ink, modifier = Modifier.padding(top = 4.dp))
     }
@@ -220,7 +225,7 @@ private fun Story(glyph: String, label: String, onClick: () -> Unit) {
 /** One post: a round icon, a bold title and how long ago in the header, then [content]. */
 @Composable
 private fun Post(
-    icon: String,
+    icon: ImageVector,
     title: String,
     age: String?,
     onClick: (() -> Unit)?,
@@ -238,7 +243,7 @@ private fun Post(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(36.dp).clip(CircleShape).background(Fresh.Page), contentAlignment = Alignment.Center) {
-                Text(icon, fontSize = 18.sp)
+                Glyph(icon, tint = Fresh.GreenDeep, size = 20.dp)
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
@@ -254,12 +259,12 @@ private fun Post(
 
 @Composable
 private fun WaterTodayPost(today: WaterToday, onOpen: () -> Unit, modifier: Modifier) {
-    Post("💧", "Water today", null, onClick = onOpen, modifier = modifier) {
+    Post(Glyphs.Water, "Water today", null, onClick = onOpen, modifier = modifier) {
         when {
             today.due.isEmpty() && today.watered.isEmpty() ->
-                Text("Nothing to water today 🌿", style = MaterialTheme.typography.bodyLarge, color = Fresh.Ink)
+                Text("Nothing to water today", style = MaterialTheme.typography.bodyLarge, color = Fresh.Ink)
             today.allDone -> {
-                Text("All watered today ✓", style = MaterialTheme.typography.bodyLarge, color = Fresh.GreenDeep)
+                Text("All watered today", style = MaterialTheme.typography.bodyLarge, color = Fresh.GreenDeep)
                 Spacer(Modifier.height(6.dp))
                 today.watered.forEach { ScheduleLine(it, faded = true) }
             }
@@ -273,7 +278,7 @@ private fun WaterTodayPost(today: WaterToday, onOpen: () -> Unit, modifier: Modi
 
 @Composable
 private fun NextWateringPost(next: NextWatering, onOpen: () -> Unit, modifier: Modifier) {
-    Post("📅", "Next watering", null, onClick = onOpen, modifier = modifier, subtitle = WateringPosts.whenLine(next)) {
+    Post(Glyphs.Calendar, "Next watering", null, onClick = onOpen, modifier = modifier, subtitle = WateringPosts.whenLine(next)) {
         next.plants.forEach { ScheduleLine(it) }
     }
 }
@@ -284,17 +289,23 @@ private fun ScheduleLine(plant: Plant, faded: Boolean = false, done: Boolean = f
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
         Box(Modifier.size(10.dp).clip(CircleShape).background(plant.colour.toColor()))
         Spacer(Modifier.width(10.dp))
+        Glyph(plant.location.vector, tint = Fresh.InkSoft, size = 16.dp, description = plant.location.label)
+        Spacer(Modifier.width(6.dp))
         Text(
-            "${plant.location.icon}  ${plant.name}" + if (done) "  ✓" else "",
+            plant.name,
             style = MaterialTheme.typography.bodyLarge,
             color = if (faded) Fresh.InkSoft else Fresh.Ink,
         )
+        if (done) {
+            Spacer(Modifier.width(6.dp))
+            Glyph(Glyphs.Check, tint = Fresh.GreenDeep, size = 16.dp, description = "Watered")
+        }
     }
 }
 
 @Composable
 private fun FactPost(fact: FunFact, onOpenEntry: (String) -> Unit, modifier: Modifier) {
-    Post("🌵", fact.entry.name, null, onClick = { onOpenEntry(fact.entry.id) }, modifier = modifier, subtitle = "Fun fact of the day") {
+    Post(Glyphs.Fact, fact.entry.name, null, onClick = { onOpenEntry(fact.entry.id) }, modifier = modifier, subtitle = "Fun fact of the day") {
         Text(fact.text, style = MaterialTheme.typography.bodyLarge, color = Fresh.Ink)
     }
 }
@@ -304,8 +315,8 @@ private fun FactPost(fact: FunFact, onOpenEntry: (String) -> Unit, modifier: Mod
 private fun ActivityPostCard(post: ActivityPost, today: LocalDate, onOpenPlant: (Long) -> Unit, modifier: Modifier) {
     val count = post.items.size
     Post(
-        post.kind.icon,
-        if (count > 1) "${post.kind.title} · $count" else post.kind.title,
+        post.kind.vector,
+        if (count > 1) "${post.kind.title}, $count" else post.kind.title,
         Feed.age(post.date, today),
         onClick = null,
         modifier = modifier,

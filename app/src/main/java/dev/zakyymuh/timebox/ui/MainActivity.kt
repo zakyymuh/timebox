@@ -42,7 +42,14 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             DailyTheme {
-                AppNav(start = Destinations.from(intent))
+                // papacti draws icons from its icon set; the shared top bar's back arrow too.
+                androidx.compose.runtime.CompositionLocalProvider(
+                    dev.zakyymuh.timebox.ui.common.LocalBackGlyph provides { color ->
+                        dev.zakyymuh.timebox.ui.icons.Glyph(dev.zakyymuh.timebox.ui.icons.Glyphs.Back, tint = color)
+                    },
+                ) {
+                    AppNav(start = Destinations.from(intent))
+                }
             }
         }
 

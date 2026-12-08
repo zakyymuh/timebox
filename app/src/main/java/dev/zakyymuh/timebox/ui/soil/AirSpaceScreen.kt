@@ -1,5 +1,7 @@
 package dev.zakyymuh.timebox.ui.soil
 
+import dev.zakyymuh.timebox.ui.icons.Glyphs
+import dev.zakyymuh.timebox.ui.icons.IconButtonRound
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -92,7 +94,7 @@ class SoilHistoryViewModel(repo: SoilRepository) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 }
 
-/** The air-filled porosity calculator, the re-check reminder and how to test. 📋 opens past checks. */
+/** The air-filled porosity calculator, the re-check reminder and how to test. The list button opens past checks. */
 @Composable
 fun AirSpaceScreen(viewModel: AirSpaceViewModel, onBack: () -> Unit, onHistory: () -> Unit) {
     val form by viewModel.form.collectAsStateWithLifecycle()
@@ -103,7 +105,7 @@ fun AirSpaceScreen(viewModel: AirSpaceViewModel, onBack: () -> Unit, onHistory: 
             Modifier.padding(insets).padding(horizontal = 20.dp).fillMaxSize().verticalScroll(rememberScrollState()),
         ) {
             TopBar(title = "Soil air space", onBack = onBack) {
-                RoundButton("📋", onClick = onHistory, description = "Check history")
+                IconButtonRound(Glyphs.Checks, onClick = onHistory, description = "Check history")
             }
             status?.let { SoilWaterCard(it, onClick = null) }
 

@@ -1,5 +1,7 @@
 package dev.zakyymuh.timebox.ui.collection
 
+import dev.zakyymuh.timebox.ui.icons.Glyph
+import dev.zakyymuh.timebox.ui.icons.Glyphs
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.widget.Toast
@@ -60,7 +62,7 @@ fun rememberPhotosPicker(max: Int = MAX_AT_ONCE, onPicked: (List<Uri>) -> Unit):
     if (asking) {
         ModalBottomSheet(onDismissRequest = { asking = false }, containerColor = Fresh.Page) {
             Column(Modifier.padding(bottom = 24.dp)) {
-                Option("📷   Take a photo") {
+                Option(Glyphs.Camera, "Take a photo") {
                     asking = false
                     val uri = ServiceLocator.photoStore(context).cameraUri()
                     shot = uri
@@ -70,7 +72,7 @@ fun rememberPhotosPicker(max: Int = MAX_AT_ONCE, onPicked: (List<Uri>) -> Unit):
                         Toast.makeText(context, "No camera app found", Toast.LENGTH_SHORT).show()
                     }
                 }
-                Option(if (max > 1) "🖼   Choose from gallery (up to $max)" else "🖼   Choose from gallery") {
+                Option(Glyphs.Gallery, if (max > 1) "Choose from gallery (up to $max)" else "Choose from gallery") {
                     asking = false
                     val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     if (max > 1) many.launch(request) else one.launch(request)
@@ -85,14 +87,16 @@ fun rememberPhotosPicker(max: Int = MAX_AT_ONCE, onPicked: (List<Uri>) -> Unit):
 const val MAX_AT_ONCE = 10
 
 @Composable
-private fun Option(label: String, onClick: () -> Unit) {
-    Text(
-        label,
-        style = MaterialTheme.typography.titleMedium,
-        color = Fresh.Ink,
+private fun Option(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    androidx.compose.foundation.layout.Row(
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(horizontal = 24.dp, vertical = 18.dp),
-    )
+    ) {
+        Glyph(icon, tint = Fresh.Ink)
+        androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 16.dp))
+        Text(label, style = MaterialTheme.typography.titleMedium, color = Fresh.Ink)
+    }
 }

@@ -1,5 +1,7 @@
 package dev.zakyymuh.timebox.ui.pages
 
+import dev.zakyymuh.timebox.ui.icons.Glyph
+import dev.zakyymuh.timebox.ui.icons.Glyphs
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -119,7 +121,7 @@ private fun PillBar(current: Page, onPick: (Page) -> Unit) {
             .background(Fresh.Page)
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
-        listOf(Page.HOME to ("🏠" to "Home"), Page.COLLECTION to ("🪴" to "Collection"), Page.SALE to ("🏷️" to "Sale"))
+        listOf(Page.HOME to (Glyphs.Indoor to "Home"), Page.COLLECTION to (Glyphs.Plant to "Collection"), Page.SALE to (Glyphs.Sale to "Sale"))
             .forEach { (page, look) ->
                 val (glyph, name) = look
                 val on = page == current
@@ -135,7 +137,7 @@ private fun PillBar(current: Page, onPick: (Page) -> Unit) {
                             selected = on
                         },
                 ) {
-                    Text(glyph, fontSize = 22.sp, modifier = Modifier.clearAndSetSemantics {})
+                    Glyph(glyph, tint = if (on) Fresh.GreenDeep else Fresh.Ink, size = 24.dp, modifier = Modifier.clearAndSetSemantics {})
                 }
             }
     }

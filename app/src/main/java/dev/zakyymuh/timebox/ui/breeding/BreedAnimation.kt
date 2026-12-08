@@ -1,5 +1,7 @@
 package dev.zakyymuh.timebox.ui.breeding
 
+import dev.zakyymuh.timebox.ui.icons.Glyph
+import dev.zakyymuh.timebox.ui.icons.Glyphs
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -89,9 +91,10 @@ fun BreedAnimation(onDone: () -> Unit) {
         }
 
         if (spin.value >= 1f) {
-            Text(
-                "❤️",
-                fontSize = 72.sp,
+            Glyph(
+                Glyphs.Breed,
+                tint = Fresh.Error,
+                size = 88.dp,
                 modifier = Modifier
                     .graphicsLayer {
                         scaleX = heart.value
@@ -111,7 +114,7 @@ fun BreedAnimation(onDone: () -> Unit) {
                     .size(140.dp)
                     .background(SproutBlue, CircleShape),
             ) {
-                Text("🌱", fontSize = 64.sp)
+                Glyph(Glyphs.Seedling, tint = Fresh.GreenDeep, size = 72.dp)
             }
             Text(
                 "A new cross!",

@@ -1,5 +1,8 @@
 package dev.zakyymuh.timebox.ui.dictionary
 
+import dev.zakyymuh.timebox.ui.icons.Glyph
+import dev.zakyymuh.timebox.ui.icons.Glyphs
+import dev.zakyymuh.timebox.ui.icons.IconButtonRound
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -44,9 +47,9 @@ import dev.zakyymuh.timebox.ui.theme.Fresh
 import dev.zakyymuh.timebox.ui.theme.Label
 import dev.zakyymuh.timebox.ui.theme.Small
 
-/** "☀️☀️ · 🪨🪨🪨 · Desert · Low humidity": a species' care on one line. */
+/** "☀️☀️  🪨🪨🪨  Desert, low humidity": a species' care on one line; the suns and rocks are its ratings. */
 internal val Species.careLine: String
-    get() = "$sunIcons · $gritIcons · ${habitat.label} · ${humidity.label} humidity"
+    get() = "$sunIcons  $gritIcons  ${habitat.label}, ${humidity.label.lowercase()} humidity"
 
 /**
  * The one species place: every species in the collection A to Z, with its care, then the
@@ -65,10 +68,10 @@ fun DictionaryScreen(
 
     Page {
         TopBar(title = "Dictionary", onBack = onBack) {
-            RoundButton("?", onClick = { info = true }, size = 40.dp, description = "What the icons mean")
+            IconButtonRound(Glyphs.Help, onClick = { info = true }, size = 40.dp, description = "What the icons mean")
         }
         val all = rows ?: return@Page
-        SectionTitle("Your species · ${all.size}", Modifier.padding(top = 0.dp))
+        SectionTitle("Your species, ${all.size}", Modifier.padding(top = 0.dp))
         if (all.isEmpty()) {
             Text(
                 "Give your plants a species and they show up here, with how to keep them.",
@@ -112,7 +115,7 @@ private fun SpeciesCard(row: DictionaryRow, onClick: () -> Unit) {
                 }
             }
             Spacer(Modifier.width(12.dp))
-            Text("→", style = MaterialTheme.typography.titleMedium, color = Fresh.InkSoft)
+            Glyph(Glyphs.Forward, tint = Fresh.InkSoft)
         }
     }
 }
@@ -127,7 +130,7 @@ private fun EntryCards(entries: List<PlantInfo>, onOpen: (String) -> Unit) {
                     Text(entry.summary, style = MaterialTheme.typography.bodyMedium, color = Fresh.InkSoft, modifier = Modifier.padding(top = 4.dp))
                 }
                 Spacer(Modifier.width(12.dp))
-                Text("→", style = MaterialTheme.typography.titleMedium, color = Fresh.InkSoft)
+                Glyph(Glyphs.Forward, tint = Fresh.InkSoft)
             }
         }
     }
@@ -147,7 +150,7 @@ fun SpeciesScreen(
 
     Page {
         TopBar(title = "Species", onBack = onBack) {
-            RoundButton("?", onClick = { info = true }, size = 40.dp, description = "What the icons mean")
+            IconButtonRound(Glyphs.Help, onClick = { info = true }, size = 40.dp, description = "What the icons mean")
         }
         if (!state.loaded) return@Page
         val row = state.row
@@ -171,10 +174,10 @@ fun SpeciesScreen(
             }
         } else {
             Text(s.note, style = MaterialTheme.typography.bodyLarge, color = Fresh.Ink, modifier = Modifier.padding(top = 14.dp))
-            CareCard("${s.sunIcons}  Sun", Care.sun(s.sun))
-            CareCard("${s.gritIcons}  Soil · ${s.mineral}% mineral", "${s.mix}.\n${Care.grit(s.grit)}")
-            CareCard("🌵  ${s.habitat.label}", s.habitat.about)
-            CareCard("💧  ${s.humidity.label} humidity", humidityAbout(s.humidity))
+            CareCard(Glyphs.Light, "Sun  ${s.sunIcons}", Care.sun(s.sun))
+            CareCard(Glyphs.Soil, "Soil, ${s.mineral}% mineral  ${s.gritIcons}", "${s.mix}.\n${Care.grit(s.grit)}")
+            CareCard(Glyphs.Habitat, s.habitat.label, s.habitat.about)
+            CareCard(Glyphs.Water, "${s.humidity.label} humidity", humidityAbout(s.humidity))
             if (s.genusLevel) {
                 Text(
                     "Care for the ${s.genus} family as a whole; a named species may differ a little.",
@@ -189,7 +192,11 @@ fun SpeciesScreen(
 
         linkedEntry(row)?.let { entry ->
             SoftCard(color = Fresh.Pastel, corner = 20.dp, onClick = { onOpenEntry(entry.id) }, modifier = Modifier.padding(top = 16.dp)) {
-                Text("📖  Read about ${entry.name} →", style = MaterialTheme.typography.titleMedium, color = Fresh.GreenDeep)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(Glyphs.Dictionary, tint = Fresh.GreenDeep)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Read about ${entry.name}", style = MaterialTheme.typography.titleMedium, color = Fresh.GreenDeep)
+                }
                 Text("Forms, fun facts and sources", style = Label, color = Fresh.GreenDeep.copy(alpha = 0.75f))
             }
         }
@@ -204,9 +211,13 @@ private fun humidityAbout(h: Humidity): String = when (h) {
 }
 
 @Composable
-private fun CareCard(title: String, text: String) {
+private fun CareCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, text: String) {
     SoftCard(color = Fresh.Pastel, corner = 20.dp, modifier = Modifier.padding(top = 12.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = Fresh.GreenDeep)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Glyph(icon, tint = Fresh.GreenDeep, size = 20.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Fresh.GreenDeep)
+        }
         Text(text, style = MaterialTheme.typography.bodyMedium, color = Fresh.GreenDeep, modifier = Modifier.padding(top = 6.dp))
     }
 }

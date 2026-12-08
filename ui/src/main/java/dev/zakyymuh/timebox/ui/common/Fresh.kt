@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,6 +30,14 @@ import androidx.compose.ui.unit.dp
 import dev.zakyymuh.timebox.ui.theme.Fresh
 import dev.zakyymuh.timebox.ui.theme.Small
 
+/**
+ * What the top bar's back button shows, in the colour given. Daily and Motor keep the ‹
+ * glyph; an app with an icon set provides its own arrow.
+ */
+val LocalBackGlyph = staticCompositionLocalOf<@Composable (Color) -> Unit> {
+    { color -> Text(text = "‹", style = MaterialTheme.typography.titleMedium, color = color) }
+}
+
 /** A round button carrying one glyph — the reference's ▶ style. */
 @Composable
 fun RoundButton(
@@ -39,6 +48,19 @@ fun RoundButton(
     content: Color = Fresh.Ink,
     size: Dp = 48.dp,
     description: String? = null,
+) = RoundButton(onClick, modifier, container, size, description) {
+    Text(text = glyph, style = MaterialTheme.typography.titleMedium, color = content)
+}
+
+/** A round button around any [inside], e.g. an icon. */
+@Composable
+fun RoundButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    container: Color = Fresh.Card,
+    size: Dp = 48.dp,
+    description: String? = null,
+    inside: @Composable () -> Unit,
 ) {
     Box(
         modifier = modifier
@@ -49,7 +71,7 @@ fun RoundButton(
             .let { m -> if (description != null) m.semantics { contentDescription = description } else m },
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = glyph, style = MaterialTheme.typography.titleMedium, color = content)
+        inside()
     }
 }
 
@@ -97,7 +119,8 @@ fun TopBar(title: String, onBack: (() -> Unit)?, actions: @Composable RowScope.(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
-            RoundButton("‹", onClick = onBack, description = "Back")
+            val back = LocalBackGlyph.current
+            RoundButton(onClick = onBack, description = "Back") { back(Fresh.Ink) }
             Spacer(Modifier.width(14.dp))
         }
         Text(

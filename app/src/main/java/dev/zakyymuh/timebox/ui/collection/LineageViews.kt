@@ -37,33 +37,32 @@ import dev.zakyymuh.timebox.ui.theme.Label
 import dev.zakyymuh.timebox.ui.theme.Small
 
 /**
- * "From Kikko" or "From Kikko × Hakuun", under a plant's photo. A parent still in the
- * collection opens its page; one that left shows its kept name, greyed.
+ * "Repotted from Kikko" or "From a cross of Kikko and Hakuun", a line in a plant's post. A
+ * parent still in the collection opens its page; one that left shows its kept name, greyed.
  */
 @Composable
-fun OriginCard(origin: DexOrigin, onOpenPlant: (Long) -> Unit, modifier: Modifier = Modifier, died: Set<Long> = emptySet()) {
-    SoftCard(color = Fresh.Pastel, corner = 20.dp, modifier = modifier) {
-        Text(if (origin.fatherName == null) "Repotted from" else "Grown from a cross of", style = Label, color = Fresh.GreenDeep.copy(alpha = 0.75f))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ParentLink(origin.motherName.withDied(origin.motherId, died), origin.motherId, onOpenPlant)
-            origin.fatherName?.let { father ->
-                Text("  ×  ", style = MaterialTheme.typography.titleMedium, color = Fresh.GreenDeep)
-                ParentLink(father.withDied(origin.fatherId, died), origin.fatherId, onOpenPlant)
-            }
-        }
-        if (origin.motherId == null || (origin.fatherName != null && origin.fatherId == null)) {
-            Text("A parent is no longer in your collection; its name is kept here.", style = Small, color = Fresh.InkSoft)
+fun OriginLine(origin: DexOrigin, onOpenPlant: (Long) -> Unit, modifier: Modifier = Modifier, died: Set<Long> = emptySet()) {
+    Column(modifier) {
+        Text(
+            if (origin.fatherName == null) "Repotted from" else "From a cross of",
+            style = Small,
+            color = Fresh.InkSoft,
+        )
+        ParentLink(origin.motherName.withDied(origin.motherId, died), origin.motherId, onOpenPlant)
+        origin.fatherName?.let { father ->
+            Text("and", style = Small, color = Fresh.InkSoft)
+            ParentLink(father.withDied(origin.fatherId, died), origin.fatherId, onOpenPlant)
         }
     }
 }
 
-/** "Kikko 🥀" for a parent that died. */
-private fun String.withDied(id: Long?, died: Set<Long>): String = if (id != null && id in died) "$this 🥀" else this
+/** "Kikko (died)" for a parent that died. */
+private fun String.withDied(id: Long?, died: Set<Long>): String = if (id != null && id in died) "$this (died)" else this
 
 @Composable
 private fun ParentLink(name: String, id: Long?, onOpenPlant: (Long) -> Unit) {
     Text(
-        text = if (id != null) "$name →" else name,
+        text = name,
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.SemiBold,
         color = if (id != null) Fresh.GreenDeep else Fresh.InkSoft,
@@ -71,7 +70,7 @@ private fun ParentLink(name: String, id: Long?, onOpenPlant: (Long) -> Unit) {
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
-            .then(if (id != null) Modifier.clickable { onOpenPlant(id) } else Modifier)
+            .then(if (id != null) Modifier.clickable(onClickLabel = "Open $name") { onOpenPlant(id) } else Modifier)
             .padding(vertical = 4.dp),
     )
 }
@@ -81,7 +80,7 @@ private fun ParentLink(name: String, id: Long?, onOpenPlant: (Long) -> Unit) {
 fun PlantList(title: String, plants: List<DexEntry>, onOpenPlant: (Long) -> Unit, modifier: Modifier = Modifier) {
     if (plants.isEmpty()) return
     Column(modifier) {
-        Text("$title · ${plants.size}", style = Label, color = Fresh.InkSoft, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+        Text("$title, ${plants.size}", style = Label, color = Fresh.InkSoft, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             plants.forEach { p ->
                 SoftCard(corner = 20.dp, onClick = { onOpenPlant(p.id) }) {
@@ -89,7 +88,7 @@ fun PlantList(title: String, plants: List<DexEntry>, onOpenPlant: (Long) -> Unit
                         DexPhoto(p.photo, Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)), side = 160, emojiSize = 20.sp, peek = true)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(if (p.died) "${p.name} 🥀" else p.name, style = MaterialTheme.typography.titleMedium, color = Fresh.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (p.died) "${p.name} (died)" else p.name, style = MaterialTheme.typography.titleMedium, color = Fresh.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             gotOn(p).takeIf { it.isNotBlank() }?.let { Text(it, style = Label, color = Fresh.InkSoft) }
                         }
                     }

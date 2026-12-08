@@ -553,7 +553,7 @@ class MigrationTest {
     }
 
     @Test
-    fun `the upgrade to 21 titles every plant by its species, keeps old names in the notes, and none starred`() = runTest {
+    fun `the upgrade to 21 titles every plant by its species, drops old names, and none starred`() = runTest {
         createVersion1()
         val helper = FrameworkSQLiteOpenHelperFactory().create(
             SupportSQLiteOpenHelper.Configuration.builder(context)
@@ -577,7 +577,33 @@ class MigrationTest {
         val rows = openCurrent().dexDao().entries()
         assertEquals(listOf("Astrophytum asterias", "Astrophytum asterias", "Haworthia big"), rows.map { it.name })
         assertEquals(rows.map { it.name }, rows.map { it.species })
-        assertEquals(listOf("Was called: Asteria Var purple\nfrom Bandung", "Was called: Kabuto", ""), rows.map { it.note })
+        assertEquals(listOf("from Bandung", "", ""), rows.map { it.note })
         assertEquals(listOf(false, false, false), rows.map { it.starred })
+    }
+
+    @Test
+    fun `the upgrade to 22 takes the was-called lines out of the notes`() = runTest {
+        createVersion1()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(21) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = error("the v1 file must already exist")
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        ALL_MIGRATIONS.filter { it.endVersion <= 21 }.forEach { it.migrate(db) }
+                    }
+                })
+                .build(),
+        )
+        helper.writableDatabase.apply {
+            val columns = "(id, number, name, species, owned, photo, acquired, note, createdAt, priceLow, priceHigh, coverPinned, forSale, askingPrice, soldOn, forSaleSince, location, starred)"
+            execSQL("INSERT INTO dex $columns VALUES (1, 1, 'Astrophytum asterias', 'Astrophytum asterias', 1, NULL, '$day', 'Was called: Asteria Var purple\nfrom Bandung', 0, NULL, NULL, 0, 0, NULL, NULL, NULL, 'INDOOR', 0)")
+            execSQL("INSERT INTO dex $columns VALUES (2, 2, 'Kikko', 'Kikko', 1, NULL, '$day', 'Was called: Kikko', 0, NULL, NULL, 0, 0, NULL, NULL, NULL, 'INDOOR', 1)")
+        }
+        helper.close()
+
+        val rows = openCurrent().dexDao().entries()
+        assertEquals(listOf("from Bandung", ""), rows.map { it.note })
+        assertEquals(listOf(false, true), rows.map { it.starred })
     }
 }
