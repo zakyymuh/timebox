@@ -84,7 +84,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontStyle
 import dev.zakyymuh.timebox.core.location.Location
 import dev.zakyymuh.timebox.core.location.Moves
-import dev.zakyymuh.timebox.ui.location.LocationFilter
 import dev.zakyymuh.timebox.ui.location.LocationIcon
 import dev.zakyymuh.timebox.ui.location.LocationPicker
 import dev.zakyymuh.timebox.ui.location.LocationRow
@@ -118,9 +117,12 @@ import java.time.format.DateTimeFormatter
 
 private val sinceFormat = DateTimeFormatter.ofPattern("d MMM yyyy")
 
-/** A share card's subtitle: "#001 · Astrophytum asterias". */
+/** "got 3 Mar 2026", telling same-species plants apart; blank when the day isn't known. */
+internal fun gotOn(e: DexEntry): String = e.acquired?.let { "got ${it.format(sinceFormat)}" }.orEmpty()
+
+/** A share card's subtitle: the species when the title is something else (a seedling's cross), else nothing. */
 internal fun shareSubtitle(e: DexEntry): String =
-    listOfNotNull(Dex.label(e.number), e.species.takeIf { it.isNotBlank() }).joinToString(" · ")
+    e.species.trim().takeIf { it.isNotBlank() && it != e.name.trim() }.orEmpty()
 
 /** The dex: two tabs, a grid of numbered cards. Wishes are grey until you get them. */
 @Composable
@@ -149,6 +151,8 @@ fun CollectionScreen(
     var sort by rememberSaveable { mutableStateOf(DexSort.Date) }
     // The lists open on All; wishes have no place, so the filter is the collection's only.
     var place by rememberSaveable { mutableStateOf<Location?>(null) }
+    // ★ shows only starred plants, on either tab, together with the place filter.
+    var starredOnly by rememberSaveable { mutableStateOf(false) }
     // Long-press starts picking plants, like a gallery; picked ids, in the order picked.
     var picked by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     var moving by rememberSaveable { mutableStateOf(false) }
@@ -209,9 +213,18 @@ fun CollectionScreen(
                 Choice("Collection · ${owned.size}", selected = !wishlist) { scope.launch { pager.animateScrollToPage(0) } }
                 Choice("Wishlist · ${wished.size}", selected = wishlist) { scope.launch { pager.animateScrollToPage(1) } }
             }
-            if (!wishlist) {
-                Spacer(Modifier.height(10.dp))
-                LocationFilter(place, onPick = { place = it }, modifier = Modifier.padding(horizontal = 20.dp))
+            Spacer(Modifier.height(10.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+            ) {
+                Choice("★ Starred", selected = starredOnly) { starredOnly = !starredOnly }
+                // The place chips sit in this same row (a scroll inside a scroll would not measure).
+                if (!wishlist) {
+                    Choice("All", selected = place == null) { place = null }
+                    Location.entries.forEach { at -> Choice(at.named, selected = place == at) { place = at } }
+                }
             }
             Spacer(Modifier.height(16.dp))
 
@@ -224,13 +237,16 @@ fun CollectionScreen(
             ) { page ->
                 val isWish = page == 1
                 val pageSort = if (!isWish && sort == DexSort.Price) DexSort.Date else sort
+                val onStar: (DexEntry) -> Unit = { e -> viewModel.setStarred(e.id, !e.starred) }
                 if (isWish) {
-                    DexGrid(pageSort.apply(wished), wishlist = true, onOpen = onOpen)
+                    DexGrid(pageSort.apply(Dex.starred(wished, starredOnly)), wishlist = true, onOpen = onOpen, onStar = onStar, starredOnly = starredOnly)
                 } else {
                     DexGrid(
-                        pageSort.apply(Moves.filter(owned, place) { it.location }),
+                        pageSort.apply(Dex.starred(Moves.filter(owned, place) { it.location }, starredOnly)),
                         wishlist = false,
-                        gone = Moves.filter(lists.gone, place) { it.location },
+                        gone = Dex.starred(Moves.filter(lists.gone, place) { it.location }, starredOnly),
+                        onStar = onStar,
+                        starredOnly = starredOnly,
                         picked = picked,
                         onOpen = { id -> if (selecting) picked = picked.toggled(id) else onOpen(id) },
                         onPick = { id -> picked = picked.toggled(id) },
@@ -256,11 +272,27 @@ private fun DexGrid(
     onPick: ((Long) -> Unit)? = null,
     /** Plants that died: greyed at the bottom, under their own heading; never picked. */
     gone: List<DexEntry> = emptyList(),
+    /** The ☆ on each tile. */
+    onStar: ((DexEntry) -> Unit)? = null,
+    /** Only starred plants are shown, so an empty page says so. */
+    starredOnly: Boolean = false,
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        if (shown.isEmpty() && gone.isEmpty()) {
+        if (shown.isEmpty() && gone.isEmpty() && starredOnly) {
             Text(
-                if (wishlist) "Plants you dream of go here." else "Every plant you own, with its photo and number.",
+                "No starred plants here yet.",
+                style = MaterialTheme.typography.headlineSmall,
+                color = Fresh.InkSoft.copy(alpha = 0.75f),
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Tap ☆ on a plant to star it.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Fresh.InkSoft.copy(alpha = 0.6f),
+            )
+        } else if (shown.isEmpty() && gone.isEmpty()) {
+            Text(
+                if (wishlist) "Plants you dream of go here." else "Every plant you own, with its photo.",
                 style = MaterialTheme.typography.headlineSmall,
                 color = Fresh.InkSoft.copy(alpha = 0.75f),
             )
@@ -282,6 +314,7 @@ private fun DexGrid(
                         entry,
                         picked = entry.id in picked,
                         onLongClick = onPick?.let { pick -> { pick(entry.id) } },
+                        onStar = onStar?.takeIf { picked.isEmpty() }?.let { star -> { star(entry) } },
                     ) { onOpen(entry.id) }
                 }
                 if (gone.isNotEmpty()) {
@@ -333,8 +366,9 @@ private fun SortMenu(sort: DexSort, sorts: List<DexSort>, onPick: (DexSort) -> U
 }
 
 /**
- * A numbered card: photo, number, name, kind, and a wish's price. [overlay] is laid over
- * the photo, in its box: the Sales shelf puts the price pill and share button there.
+ * A card: photo, title (genus and species), when it was got or a wish's price. [overlay] is
+ * laid over the photo, in its box: the Sales shelf puts the price pill and share button there.
+ * With [onStar], a ☆/★ in the photo's corner stars it.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -344,6 +378,7 @@ internal fun DexCard(
     overlay: @Composable BoxScope.() -> Unit = {},
     picked: Boolean = false,
     onLongClick: (() -> Unit)? = null,
+    onStar: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     Column(
@@ -357,6 +392,9 @@ internal fun DexCard(
         Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(18.dp))) {
             DexPhoto(entry.photo, Modifier.matchParentSize(), wished = !entry.owned || entry.died)
             overlay()
+            if (onStar != null && !picked) {
+                StarButton(entry.starred, onStar, Modifier.align(Alignment.TopEnd).padding(4.dp))
+            }
             if (picked) {
                 Text(
                     "✓",
@@ -368,19 +406,24 @@ internal fun DexCard(
             }
         }
         Column(Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(Dex.label(entry.number), style = Small, color = Fresh.InkSoft, modifier = Modifier.weight(1f))
-                LocationIcon(entry.location)
-            }
             Text(
                 entry.name,
                 style = MaterialTheme.typography.titleMedium,
                 color = if (entry.owned && !entry.died) Fresh.Ink else Fresh.InkSoft,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (entry.species.isNotBlank()) {
-                Text(entry.species, style = Small, color = Fresh.InkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (entry.owned) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        gotOn(entry),
+                        style = Small,
+                        color = Fresh.InkSoft,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f),
+                    )
+                    LocationIcon(entry.location)
+                }
             }
             if (!entry.owned) {
                 // A wish has no place yet, so its tile shows what it will need instead.
@@ -614,7 +657,7 @@ fun DexDetailScreen(
             val e = state.entry
             // Up for sale: on the Sales shelf, with no Edit, Repot, Breed or $.
             val onShelf = e != null && e.inCollection && e.forSale
-            TopBar(title = e?.let { Dex.label(it.number) } ?: "", onBack = onBack) {
+            TopBar(title = "", onBack = onBack) {
                 // A sold plant's page is read-only: no Edit, no new photos, no note changes.
                 if (e != null && !e.readOnly && !onShelf) {
                     Pill("Edit", color = Fresh.Card, modifier = Modifier.clickable(onClick = onEdit))
@@ -649,11 +692,14 @@ fun DexDetailScreen(
             }
             origin?.let { OriginCard(it, onOpenPlant, Modifier.fillMaxWidth().padding(top = 12.dp), died = diedIds) }
 
-            Text(e.name, style = MaterialTheme.typography.headlineLarge, color = Fresh.Ink, modifier = Modifier.padding(top = 18.dp))
+            Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(top = 18.dp)) {
+                Text(e.name, style = MaterialTheme.typography.headlineLarge, color = Fresh.Ink, modifier = Modifier.weight(1f))
+                StarButton(e.starred, onClick = { viewModel.setStarred(!e.starred) }, onPage = true)
+            }
             if (e.species.isNotBlank()) {
-                // Tap the species for its dictionary page: care, and the other plants of it.
+                // Tap for the species' dictionary page: care, and the other plants of it.
                 Text(
-                    "${e.species}  →",
+                    if (e.species.trim() == e.name.trim()) "In the dictionary  →" else "${e.species}  →",
                     style = MaterialTheme.typography.bodyLarge,
                     color = Fresh.GreenDeep,
                     modifier = Modifier.clickable { onOpenSpecies(Dictionary.keyOf(e.species)) },
@@ -847,6 +893,7 @@ fun DexEditScreen(
     val location by viewModel.location.collectAsStateWithLifecycle()
     val genus by viewModel.genus.collectAsStateWithLifecycle()
     val species by viewModel.species.collectAsStateWithLifecycle()
+    val canSave = viewModel.canSave(form, genus)
     var confirmDelete by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val unreadable: (Boolean) -> Unit = { ok ->
@@ -914,8 +961,8 @@ fun DexEditScreen(
                 onBack = if (photoFirst) { { onPhotoStep = true } } else onDone,
                 actions = {
                     if (photoFirst) {
-                        TextButton(onClick = save, enabled = form.isValid) {
-                            Text("Save", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = if (form.isValid) Fresh.GreenDeep else Fresh.InkSoft)
+                        TextButton(onClick = save, enabled = canSave) {
+                            Text("Save", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = if (canSave) Fresh.GreenDeep else Fresh.InkSoft)
                         }
                     }
                 },
@@ -942,8 +989,6 @@ fun DexEditScreen(
                 Spacer(Modifier.height(12.dp))
                 GenusBox(genus, viewModel::setGenus)
                 FullName(form.species)
-                Spacer(Modifier.height(14.dp))
-                NameField(form.name) { viewModel.update(form.copy(name = it)) }
             } else {
                 Box(
                     Modifier.fillMaxWidth().aspectRatio(1.6f).clip(RoundedCornerShape(24.dp)).clickable(onClick = pick),
@@ -959,8 +1004,6 @@ fun DexEditScreen(
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                NameField(form.name) { viewModel.update(form.copy(name = it)) }
-                Spacer(Modifier.height(14.dp))
                 SpeciesBox(species, viewModel::setSpecies)
                 NameSuggestions(species, genus, form.species, viewModel::pickSpecies)
                 Spacer(Modifier.height(12.dp))
@@ -1001,7 +1044,7 @@ fun DexEditScreen(
             Spacer(Modifier.height(28.dp))
             Button(
                 onClick = save,
-                enabled = form.isValid,
+                enabled = canSave,
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Fresh.Ink,
@@ -1096,18 +1139,28 @@ internal fun KindSwitch(owned: Boolean, onChange: (Boolean) -> Unit, modifier: M
     }
 }
 
+/** ☆ or ★: on a tile's photo, or beside the title on a plant's page ([onPage]). */
 @Composable
-private fun NameField(name: String, onChange: (String) -> Unit) {
-    TextField(
-        value = name,
-        onValueChange = { onChange(it.take(DexForm.MAX_NAME)) },
-        placeholder = { Text("Name", color = Fresh.InkSoft) },
-        singleLine = true,
-        shape = RoundedCornerShape(20.dp),
-        colors = softFieldColors(),
-        textStyle = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.fillMaxWidth(),
-    )
+private fun StarButton(starred: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, onPage: Boolean = false) {
+    Box(
+        modifier
+            .size(if (onPage) 48.dp else 36.dp)
+            .clip(CircleShape)
+            .then(if (onPage) Modifier else Modifier.background(Color.Black.copy(alpha = 0.28f)))
+            .clickable(onClickLabel = if (starred) "Remove star" else "Star", onClick = onClick)
+            .semantics { contentDescription = if (starred) "Starred" else "Not starred" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            if (starred) "★" else "☆",
+            fontSize = if (onPage) 28.sp else 20.sp,
+            color = when {
+                starred -> Color(0xFFF5B400)
+                onPage -> Fresh.InkSoft
+                else -> Color.White
+            },
+        )
+    }
 }
 
 /** A labelled box with its hint always showing underneath, so it's clear what goes where. */
@@ -1131,7 +1184,7 @@ private fun LabelledBox(label: String, value: String, example: String, hint: Str
 @Composable
 private fun SpeciesBox(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
     LabelledBox(
-        label = "Species",
+        label = "Species · optional",
         value = value,
         example = "e.g. asterias",
         hint = "Which plant it is. Written second, in lower case.",
@@ -1144,7 +1197,7 @@ private fun SpeciesBox(value: String, onChange: (String) -> Unit, modifier: Modi
 @Composable
 private fun GenusBox(value: String, onChange: (String) -> Unit) {
     LabelledBox(
-        label = "Genus",
+        label = "Genus · needed",
         value = value,
         example = "e.g. Astrophytum",
         hint = "Its group. Written first, with a capital.",

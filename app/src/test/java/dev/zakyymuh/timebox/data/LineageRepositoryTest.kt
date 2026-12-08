@@ -43,25 +43,26 @@ class LineageRepositoryTest {
     fun tearDown() = db.close()
 
     @Test
-    fun `a repot adds numbered children of the parent's kind, and the parent stays`() = runTest {
-        val bulk = dex.add(DexForm("Haworthia", species = "H. cooperi"), owned = true, photo = null)
+    fun `a repot adds children of the parent's kind, titled like it, and the parent stays`() = runTest {
+        val bulk = dex.add(DexForm(species = "Haworthia cooperi"), owned = true, photo = null)
         val ids = dex.repot(bulk, 3)
 
         val kids = ids.map { dex.entry(it)!! }
-        assertEquals(listOf("Haworthia #1", "Haworthia #2", "Haworthia #3"), kids.map { it.name })
+        assertEquals(List(3) { "Haworthia cooperi" }, kids.map { it.name })
+        assertEquals(3, ids.distinct().size)
         assertEquals(listOf(2, 3, 4), kids.map { it.number })
-        assertTrue(kids.all { it.owned && it.species == "H. cooperi" && it.acquired == today })
-        assertEquals(DexOrigin(bulk, null, "Haworthia", null, null), dex.originFlow(ids[0]).first())
+        assertTrue(kids.all { it.owned && it.species == "Haworthia cooperi" && it.acquired == today })
+        assertEquals(DexOrigin(bulk, null, "Haworthia cooperi", null, null), dex.originFlow(ids[0]).first())
         assertEquals(ids, dex.childrenFlow(bulk).first().map { it.id })
         assertTrue(dex.entry(bulk) != null)
     }
 
     @Test
-    fun `a second repot counts on`() = runTest {
-        val mother = dex.add(DexForm("Kikko"), owned = true, photo = null)
+    fun `a second repot adds more of the same title`() = runTest {
+        val mother = dex.add(DexForm(species = "Astrophytum asterias"), owned = true, photo = null)
         dex.repot(mother, 2)
         val more = dex.repot(mother, 2)
-        assertEquals(listOf("Kikko #3", "Kikko #4"), more.map { dex.entry(it)!!.name })
+        assertEquals(listOf("Astrophytum asterias", "Astrophytum asterias"), more.map { dex.entry(it)!!.name })
         assertEquals(4, dex.childrenFlow(mother).first().size)
     }
 
@@ -86,7 +87,7 @@ class LineageRepositoryTest {
         val crossId = breeding.add(BreedingForm(m, f, "Kikko × Hakuun"), today)!!
         val ids = dex.sow(breeding.cross(crossId)!!, 2)
 
-        assertEquals(listOf("Kikko × Hakuun #1", "Kikko × Hakuun #2"), ids.map { dex.entry(it)!!.name })
+        assertEquals(listOf("Kikko × Hakuun", "Kikko × Hakuun"), ids.map { dex.entry(it)!!.name })
         assertEquals(DexOrigin(m, f, "Kikko", "Hakuun", crossId), dex.originFlow(ids[0]).first())
         assertEquals(ids, dex.childrenFlow(m).first().map { it.id })
         assertEquals(ids, dex.childrenFlow(f).first().map { it.id })

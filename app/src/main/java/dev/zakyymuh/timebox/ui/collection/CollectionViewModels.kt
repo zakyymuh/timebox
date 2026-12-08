@@ -41,6 +41,11 @@ class CollectionViewModel(private val repo: DexRepository) : ViewModel() {
 
     fun todayDate(): LocalDate = repo.todayDate()
 
+    /** Stars a plant from its tile, or takes the star off. */
+    fun setStarred(id: Long, on: Boolean) {
+        viewModelScope.launch { repo.setStarred(id, on) }
+    }
+
     private var busy = false
 
     /** Moves the picked plants; [onDone] gets how many actually moved. */
@@ -93,6 +98,10 @@ class DexDetailViewModel(
 
     fun undoDied() {
         viewModelScope.launch { repo.undoDied(id) }
+    }
+
+    fun setStarred(on: Boolean) {
+        viewModelScope.launch { repo.setStarred(id, on) }
     }
 
     /** Its move log, newest first. */
@@ -284,8 +293,11 @@ class DexEditViewModel(
         }
     }
 
+    /** Save needs the genus; the species may stay blank ("Gymnocalycium"). */
+    fun canSave(form: DexForm, genus: String): Boolean = form.isValid && genus.isNotBlank()
+
     fun save(onDone: () -> Unit) {
-        if (busy || !_form.value.isValid) return
+        if (busy || !canSave(_form.value, _genus.value)) return
         busy = true
         viewModelScope.launch {
             if (isNew) {

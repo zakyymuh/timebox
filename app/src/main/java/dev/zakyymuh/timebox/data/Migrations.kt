@@ -1,6 +1,7 @@
 package dev.zakyymuh.timebox.data
 
 import androidx.room.migration.Migration
+import dev.zakyymuh.timebox.core.collection.DexRename
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
@@ -282,7 +283,6 @@ internal val SPECIES_FIXES = listOf(
     Triple("Welwitschia", "Mirabelis", "Welwitschia mirabilis"),
 )
 
-/** Every migration, in order, for the app and its tests. */
 /** Version 19 → 20: a plant can be marked as died, kept like a sold one. Every row kept, none died. */
 val MIGRATION_19_20 = object : Migration(19, 20) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -291,4 +291,24 @@ val MIGRATION_19_20 = object : Migration(19, 20) {
     }
 }
 
-val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20)
+/**
+ * Version 20 → 21: a plant's title is its genus and species, no name of its own, and it can be
+ * starred. Every row kept: each is renamed by [DexRename], an old nickname moving to its notes.
+ * The name column stays, a copy of the title, so older code still reads it.
+ */
+val MIGRATION_20_21 = object : Migration(20, 21) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `dex` ADD COLUMN `starred` INTEGER NOT NULL DEFAULT 0")
+        val rows = buildList {
+            db.query("SELECT `id`, `name`, `species`, `note` FROM `dex`").use { c ->
+                while (c.moveToNext()) add(c.getLong(0) to DexRename.of(c.getString(1), c.getString(2), c.getString(3)))
+            }
+        }
+        rows.forEach { (id, r) ->
+            db.execSQL("UPDATE `dex` SET `name` = ?, `species` = ?, `note` = ? WHERE `id` = ?", arrayOf<Any>(r.name, r.species, r.note, id))
+        }
+    }
+}
+
+/** Every migration, in order, for the app and its tests. */
+val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21)
