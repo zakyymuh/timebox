@@ -628,7 +628,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         captions = Captions.trim(captions, id, startMs, endMs, totalMs)
     }
 
-    fun setCaptionStyle(style: CaptionStyle) {
+    fun changeCaptionStyle(style: CaptionStyle) {
         val old = captionStyle
         captionStyle = style
         if (style.perLine != old.perLine) {

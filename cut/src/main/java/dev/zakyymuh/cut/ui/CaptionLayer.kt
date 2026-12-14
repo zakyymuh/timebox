@@ -248,7 +248,7 @@ fun CaptionEditSheet(editor: EditorViewModel) {
 fun CaptionStyleSheet(editor: EditorViewModel) {
     val st = editor.captionStyle
     fun set(change: (dev.zakyymuh.timebox.core.cut.CaptionStyle) -> dev.zakyymuh.timebox.core.cut.CaptionStyle) =
-        editor.setCaptionStyle(change(editor.captionStyle))
+        editor.changeCaptionStyle(change(editor.captionStyle))
     SheetCard {
         SheetHeader("Caption style", null, editor::closeCaptionSheet)
         Row(
