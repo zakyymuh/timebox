@@ -5,11 +5,8 @@ import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
@@ -51,9 +48,6 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var captionTest by mutableStateOf<CaptionTest>(CaptionTest.Idle)
         private set
-
-    /** Timeline thumbnails, by clip id. */
-    val thumbs = mutableStateMapOf<Long, ImageBitmap>()
 
     private var nextId = 1L
 
@@ -104,7 +98,6 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         clips = emptyList()
         selected = -1
         positionMs = 0
-        thumbs.clear()
     }
 
     fun togglePlay() {
@@ -121,22 +114,32 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun select(index: Int) {
         selected = index
-        if (index in clips.indices) seekTo(Timeline.startOf(clips, index))
     }
 
-    fun moveSelected(by: Int) {
-        val to = selected + by
-        if (to !in clips.indices) return
-        set(Timeline.move(clips, selected, to), positionMs)
+    /** Scrubbing the timeline: pauses and moves the playhead by [deltaMs]. */
+    fun scrubBy(deltaMs: Long) {
+        player.pause()
+        seekTo((positionMs + deltaMs).coerceIn(0, totalMs))
+    }
+
+    /** One frame back (-1) or forward (+1), at the frame rate of the clip under the playhead. */
+    fun stepFrame(direction: Int) {
+        val clip = Timeline.locate(clips, positionMs)?.let { clips[it.index] } ?: return
+        val frameMs = (1000f / clip.frameRate.coerceAtLeast(1f)).toLong().coerceAtLeast(1)
+        scrubBy(direction * frameMs)
+    }
+
+    /** Long-press drag on the timeline: clip [from] goes to position [to]. */
+    fun moveClip(from: Int, to: Int) {
+        if (from !in clips.indices || to !in clips.indices) return
+        set(Timeline.move(clips, from, to), positionMs)
         selected = to
-        seekTo(Timeline.startOf(clips, to))
     }
 
     fun trimSelected(startMs: Long, endMs: Long) {
         val index = selected
-        val before = clips.getOrNull(index) ?: return
+        if (index !in clips.indices) return
         set(Timeline.trim(clips, index, startMs, endMs), Timeline.startOf(clips, index))
-        if (clips[index].startMs != before.startMs) thumbs.remove(before.id)
     }
 
     /** Splits at the playhead. False when it's too close to a cut. */
@@ -154,17 +157,6 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         if (index !in clips.indices) return
         set(Timeline.remove(clips, index), Timeline.startOf(clips, index))
         selected = index.coerceAtMost(clips.lastIndex)
-    }
-
-    /** Loads the thumbnail of [clip] if it isn't loaded yet. */
-    fun loadThumb(clip: Clip) {
-        if (thumbs.containsKey(clip.id)) return
-        viewModelScope.launch {
-            val bitmap = withContext(Dispatchers.IO) {
-                ClipProbe.thumbnail(getApplication(), Uri.parse(clip.uri), clip.startMs)
-            } ?: return@launch
-            thumbs[clip.id] = bitmap.asImageBitmap()
-        }
     }
 
     private fun set(list: List<Clip>, keepAtMs: Long) {

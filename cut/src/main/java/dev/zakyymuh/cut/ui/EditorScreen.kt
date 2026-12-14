@@ -2,12 +2,9 @@ package dev.zakyymuh.cut.ui
 
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,11 +15,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -33,8 +28,8 @@ import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,7 +48,6 @@ import dev.zakyymuh.cut.EditorViewModel
 import dev.zakyymuh.cut.ExportState
 import dev.zakyymuh.cut.Exporter
 import dev.zakyymuh.timebox.core.cut.Clip
-import dev.zakyymuh.timebox.core.cut.Timeline
 import dev.zakyymuh.timebox.ui.common.RoundButton
 import dev.zakyymuh.timebox.ui.theme.Fresh
 
@@ -67,11 +61,12 @@ fun EditorScreen(
 ) {
     val context = LocalContext.current
     var trimming by remember { mutableStateOf(false) }
+    var zoom by remember { mutableFloatStateOf(1f) }
 
     Box(Modifier.fillMaxSize().background(Fresh.Page)) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
             // Top bar. Long-press the title for the hidden caption test.
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 RoundButton(glyph = "‹", onClick = onBack, description = "Back")
                 Text(
                     "CUT",
@@ -79,14 +74,14 @@ fun EditorScreen(
                     fontWeight = FontWeight.Black,
                     fontSize = 22.sp,
                     modifier = Modifier
-                        .padding(start = 14.dp)
+                        .padding(start = 16.dp)
                         .pointerInput(Unit) { detectTapGestures(onLongPress = { onCaptionTest() }) },
                 )
                 Spacer(Modifier.weight(1f))
                 OutlinedButton(onClick = onAddClips, border = BorderStroke(1.dp, Fresh.InkSoft)) {
                     Text("+ Clips", color = Fresh.Ink)
                 }
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(10.dp))
                 Button(
                     onClick = editor::startExport,
                     enabled = editor.clips.isNotEmpty(),
@@ -95,12 +90,12 @@ fun EditorScreen(
             }
 
             // 9:16 preview, filled like the export.
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier
                         .fillMaxHeight()
                         .aspectRatio(9f / 16f)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(18.dp))
                         .background(Color.Black)
                         .clickable { editor.togglePlay() },
                 ) {
@@ -111,45 +106,72 @@ fun EditorScreen(
                 }
             }
 
-            // Time and split.
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Play and the exact time.
+            Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 RoundButton(glyph = if (editor.playing) "❚❚" else "▶", onClick = editor::togglePlay, size = 44.dp, description = "Play")
                 Text(
-                    "${clock(editor.positionMs)} / ${clock(editor.totalMs)}",
+                    "${fine(editor.positionMs)} / ${fine(editor.totalMs)}",
                     color = Fresh.Ink,
-                    modifier = Modifier.padding(start = 12.dp).weight(1f),
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 14.dp).weight(1f),
                 )
-                if (editor.adding) Text("Adding…", color = Fresh.InkSoft)
+                if (editor.adding) Text("Adding…", color = Fresh.InkSoft, modifier = Modifier.padding(end = 10.dp))
+                RoundButton(glyph = "−", onClick = { zoom = (zoom / 2f).coerceAtLeast(MIN_ZOOM) }, size = 40.dp, description = "Zoom out")
+                Spacer(Modifier.width(8.dp))
+                RoundButton(glyph = "+", onClick = { zoom = (zoom * 2f).coerceAtMost(MAX_ZOOM) }, size = 40.dp, description = "Zoom in")
             }
 
-            ClipStrip(editor)
+            ClipTimeline(
+                clips = editor.clips,
+                positionMs = editor.positionMs,
+                selected = editor.selected,
+                zoom = zoom,
+                onZoom = { zoom = it },
+                onScrubBy = editor::scrubBy,
+                onSelect = editor::select,
+                onMove = editor::moveClip,
+            )
+            Text(
+                "Drag to scrub · pinch to zoom · long-press a clip to move it",
+                color = Fresh.InkSoft,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 6.dp).align(Alignment.CenterHorizontally),
+            )
+
+            // Precise cut: one frame at a time, then split right at the playhead.
+            Row(
+                Modifier.fillMaxWidth().padding(top = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Tool("◀ 1f", enabled = editor.clips.isNotEmpty()) { editor.stepFrame(-1) }
+                Tool("✂ Split here", enabled = editor.clips.isNotEmpty(), accent = true, modifier = Modifier.weight(1f)) {
+                    if (!editor.splitAtPlayhead()) {
+                        Toast.makeText(context, "Too close to a cut to split here", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                Tool("1f ▶", enabled = editor.clips.isNotEmpty()) { editor.stepFrame(1) }
+            }
 
             // Tools for the selected clip.
             val clip = editor.clips.getOrNull(editor.selected)
             if (clip != null) {
                 if (trimming) TrimPanel(clip, onTrim = editor::trimSelected, onDone = { trimming = false })
                 Row(
-                    Modifier.fillMaxWidth().padding(vertical = 10.dp).horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Tool("◀ Move", enabled = editor.selected > 0) { editor.moveSelected(-1) }
-                    Tool("Move ▶", enabled = editor.selected < editor.clips.lastIndex) { editor.moveSelected(1) }
-                    Tool(if (trimming) "Trim ✓" else "Trim") { trimming = !trimming }
-                    Tool("Split") {
-                        if (!editor.splitAtPlayhead()) {
-                            Toast.makeText(context, "Move the playhead away from the cut to split", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    Tool("Delete") {
+                    Tool(if (trimming) "Trim ✓" else "Trim", modifier = Modifier.weight(1f)) { trimming = !trimming }
+                    Tool("Delete", modifier = Modifier.weight(1f)) {
                         trimming = false
                         editor.deleteSelected()
                     }
                 }
             } else {
                 Text(
-                    "Tap a clip to edit it",
+                    "Tap a clip to trim or delete it",
                     color = Fresh.InkSoft,
-                    modifier = Modifier.padding(vertical = 18.dp).align(Alignment.CenterHorizontally),
+                    modifier = Modifier.padding(top = 20.dp, bottom = 28.dp).align(Alignment.CenterHorizontally),
                 )
             }
         }
@@ -163,56 +185,6 @@ fun EditorScreen(
     }
 }
 
-/** The clips side by side, each as wide as it is long, with the playhead inside the one playing. */
-@Composable
-private fun ClipStrip(editor: EditorViewModel) {
-    val clips = editor.clips
-    val playing = Timeline.locate(clips, editor.positionMs)
-    Row(
-        Modifier.fillMaxWidth().padding(top = 10.dp).horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        clips.forEachIndexed { i, clip ->
-            LaunchedEffect(clip.id) { editor.loadThumb(clip) }
-            val width = (clip.lengthMs / 1000f * 40f).coerceIn(56f, 400f).dp
-            val chosen = i == editor.selected
-            Box(
-                Modifier
-                    .width(width)
-                    .height(64.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Fresh.Card)
-                    .border(if (chosen) 3.dp else 0.dp, if (chosen) Fresh.Green else Color.Transparent, RoundedCornerShape(10.dp))
-                    .clickable { editor.select(i) },
-            ) {
-                editor.thumbs[clip.id]?.let {
-                    Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                }
-                Text(
-                    clock(clip.lengthMs),
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(4.dp)
-                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 4.dp),
-                )
-                if (playing?.index == i) {
-                    val fraction = (playing.sourceMs - clip.startMs).toFloat() / clip.lengthMs.coerceAtLeast(1)
-                    Box(
-                        Modifier
-                            .fillMaxHeight()
-                            .width(2.dp)
-                            .offset(x = width * fraction.coerceIn(0f, 1f))
-                            .background(Color.White),
-                    )
-                }
-            }
-        }
-    }
-}
-
 /** Two handles over the whole source: what's between them is what plays. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -223,10 +195,10 @@ private fun TrimPanel(clip: Clip, onTrim: (Long, Long) -> Unit, onDone: () -> Un
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(top = 10.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .padding(top = 14.dp)
+            .clip(RoundedCornerShape(18.dp))
             .background(Fresh.Card)
-            .padding(12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -247,17 +219,29 @@ private fun TrimPanel(clip: Clip, onTrim: (Long, Long) -> Unit, onDone: () -> Un
 }
 
 @Composable
-private fun Tool(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Text(
-        label,
-        color = if (enabled) Fresh.Ink else Fresh.InkSoft.copy(alpha = 0.5f),
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier
+private fun Tool(
+    label: String,
+    enabled: Boolean = true,
+    accent: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val fg = when {
+        !enabled -> Fresh.InkSoft.copy(alpha = 0.5f)
+        accent -> Color.White
+        else -> Fresh.Ink
+    }
+    Box(
+        modifier
+            .height(48.dp)
             .clip(RoundedCornerShape(50))
-            .background(Fresh.Card)
+            .background(if (accent && enabled) Fresh.Green else Fresh.Card)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-    )
+            .padding(horizontal = 18.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = fg, fontWeight = FontWeight.SemiBold)
+    }
 }
 
 @Composable

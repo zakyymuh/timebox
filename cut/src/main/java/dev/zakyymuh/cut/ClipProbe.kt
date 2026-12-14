@@ -1,7 +1,6 @@
 package dev.zakyymuh.cut
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
@@ -41,22 +40,6 @@ object ClipProbe {
             null
         } finally {
             extractor.release()
-        }
-    }
-
-    /** A small frame from [atMs] of the source, for the timeline. */
-    fun thumbnail(context: Context, uri: Uri, atMs: Long, height: Int = 160): Bitmap? {
-        val retriever = MediaMetadataRetriever()
-        return try {
-            retriever.setDataSource(context, uri)
-            val frame = retriever.getFrameAtTime(atMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                ?: return null
-            val width = (frame.width * height / frame.height.coerceAtLeast(1)).coerceAtLeast(1)
-            Bitmap.createScaledBitmap(frame, width, height, true)
-        } catch (e: Exception) {
-            null
-        } finally {
-            retriever.release()
         }
     }
 }
