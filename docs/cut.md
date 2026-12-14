@@ -72,13 +72,13 @@ Open the mockups in a browser. They are the spec for how each screen looks and b
     - 90° left, 90° right and Reset buttons. ✕ cancels and ✓ keeps.
   - Volume is a bottom sheet: mute icon, a 0–200% slider with a mark at 100%, and Apply to all clips.
   - Export applies `Crop`, `ScaleAndRotateTransformation` and `GainProcessor`, and the preview must match. Put the math in `:core`.
-- [ ] **3. Drafts** (see `3-drafts.html`).
+- [x] **3. Drafts** (see `3-drafts.html`).
   - Autosave every change, as JSON in app storage.
   - Home has a coral-free blue "New video" card, then the drafts as an **Instagram-profile grid**: 3 per row, 9:16 tiles, edge to edge with thin gaps, newest first. Each tile shows ▶ length, the name, and badges: amber ! for a missing clip, white ✓ for exported.
   - Long-press a tile to Rename, Duplicate or Delete (Delete asks first).
   - The default name is the date and time.
   - `takePersistableUriPermission` on picked clips. A missing clip shows as a grey block.
-- [ ] **4. Text boxes** (see `4-text.html`).
+- [x] **4. Text boxes** (see `4-text.html`).
   - The Text navbar item adds a 3-second box at the playhead, centered, and opens the text sheet.
   - **The text sheet** has the input box at the top and the style options right under it (no tabs). Row 1 is the 4 fonts, a divider, then the background (none, solid or highlight). Row 2 is the colours (7 plus a custom picker). The sheet sits at the bottom, and the video fills the space above it at normal size and updates live.
   - Fonts: Inter Bold, Bebas Neue, Playfair Display italic, Caveat (OFL, bundled).
@@ -110,3 +110,12 @@ Open the mockups in a browser. They are the spec for how each screen looks and b
   - Export per clip: `ScaleAndRotateTransformation(totalDegrees, counterclockwise)`, then `Crop`, then `Presentation` at 1080×1920, then `GainProcessor` when the volume isn't 1.
   - Preview: `FramedVideo` uses a TextureView, because a SurfaceView can't rotate. It sizes the video so the window is the box, with `rotationZ = -degrees` and a translation of (−k·cx, +k·cy).
   - Volume preview tops out at 100%, because ExoPlayer's volume can't go above 1. The export applies up to 200%.
+- **Batches 3 + 4 (built together):**
+  - Drafts: `DraftStore` keeps one JSON file per draft in `filesDir/drafts` (written to a temp file, then renamed).
+    - Autosave is a `snapshotFlow` over clips, texts, name and exported, saved 500 ms after it settles. Leaving the editor saves at once.
+    - Home loads the drafts list and the first-frame thumbnails.
+    - **Not done:** the amber "!" badge on Home tiles. Missing clips are only checked when a draft opens: a message shows over the video, and export is blocked until the clip is deleted.
+  - Text:
+    - `TextRender` draws each box to a bitmap at 1080×1920 scale (StaticLayout, bundled fonts, variable weights through `fontVariationSettings`). The preview shows that same bitmap scaled.
+    - Export: one `OverlayEffect` of `TimedText` bitmap overlays on the **Composition**, so its times are whole-timeline times. Outside its time a box is hidden with alpha 0.
+    - The custom colour is a tap-to-step hue swatch, not a full picker.

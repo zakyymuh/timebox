@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.zakyymuh.timebox.core.cut.Clip
+import dev.zakyymuh.timebox.core.cut.TextBox
 import dev.zakyymuh.timebox.core.cut.Timeline
 import dev.zakyymuh.timebox.ui.theme.Fresh
 import kotlin.math.ceil
@@ -51,6 +52,13 @@ private const val MIN_ZOOM = 0.2f
 private const val MAX_ZOOM = 8f
 
 private enum class Edge { Start, End }
+
+/** Where the text track starts, under the ruler and the clip row. */
+private val LANE_TOP = 94.dp
+private val TEXT_BG = Color(0xFFEBE4FF)
+private val TEXT_SEL = Color(0xFFDCD2FF)
+private val TEXT_INK = Color(0xFF4A2FB8)
+private val TEXT_ACCENT = Color(0xFF7A5AF8)
 
 /** The filmstrip frame of [uri] at whole second [second]. */
 fun frameKey(uri: String, second: Long) = "$uri@$second"
@@ -72,6 +80,11 @@ fun ClipTimeline(
     onMove: (from: Int, to: Int) -> Unit,
     onTrim: (startMs: Long, endMs: Long) -> Unit,
     modifier: Modifier = Modifier,
+    texts: List<TextBox> = emptyList(),
+    selectedText: Long = -1,
+    onSelectText: (Long) -> Unit = {},
+    onTrimText: (id: Long, startMs: Long, endMs: Long) -> Unit = { _, _, _ -> },
+    onMoveText: (id: Long, startMs: Long) -> Unit = { _, _ -> },
 ) {
     // Read and written by the gestures between frames, so a pinch compounds smoothly.
     val zoomRef = remember { floatArrayOf(1f) }
@@ -83,6 +96,10 @@ fun ClipTimeline(
     val pos by rememberUpdatedState(positionMs)
     val list by rememberUpdatedState(clips)
     val chosen by rememberUpdatedState(selected)
+    val textList by rememberUpdatedState(texts)
+    val chosenText by rememberUpdatedState(selectedText)
+    var draggingText by remember { mutableLongStateOf(-1L) }
+    var textTrimEdge by remember { mutableIntStateOf(-1) }
     val measurer = rememberTextMeasurer()
 
     val ink = Fresh.Ink
@@ -93,7 +110,7 @@ fun ClipTimeline(
     Canvas(
         modifier
             .fillMaxWidth()
-            .height(92.dp)
+            .height(if (texts.isEmpty()) 92.dp else 126.dp)
             .clipToBounds()
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoomBy, _ ->
@@ -110,7 +127,11 @@ fun ClipTimeline(
                 detectTapGestures { at ->
                     val pxPerMs = SECOND.toPx() * zoomRef[0] / 1000f
                     val ms = pos + ((at.x - size.width / 2f) / pxPerMs).roundToLong()
-                    if (ms in 0 until Timeline.totalMs(list)) Timeline.locate(list, ms)?.let { onSelect(it.index) }
+                    if (at.y >= LANE_TOP.toPx()) {
+                        textList.lastOrNull { it.showsAt(ms) }?.let { onSelectText(it.id) }
+                    } else if (ms in 0 until Timeline.totalMs(list)) {
+                        Timeline.locate(list, ms)?.let { onSelect(it.index) }
+                    }
                 }
             }
             .pointerInput(Unit) {
@@ -124,14 +145,29 @@ fun ClipTimeline(
                     onDragStart = { at ->
                         startX = at.x
                         dragX = 0f
-                        dragging = indexAt(at.x) ?: -1
-                        if (dragging >= 0) onSelect(dragging)
+                        if (at.y >= LANE_TOP.toPx()) {
+                            val pxPerMs = SECOND.toPx() * zoomRef[0] / 1000f
+                            val ms = pos + ((at.x - size.width / 2f) / pxPerMs).roundToLong()
+                            draggingText = textList.lastOrNull { it.showsAt(ms) }?.id ?: -1L
+                            if (draggingText >= 0) onSelectText(draggingText)
+                        } else {
+                            dragging = indexAt(at.x) ?: -1
+                            if (dragging >= 0) onSelect(dragging)
+                        }
                     },
                     onDrag = { change, amount ->
                         change.consume()
                         dragX += amount.x
                     },
                     onDragEnd = {
+                        if (draggingText >= 0) {
+                            val pxPerMs = SECOND.toPx() * zoomRef[0] / 1000f
+                            textList.firstOrNull { it.id == draggingText }?.let { t ->
+                                onMoveText(t.id, t.startMs + (dragX / pxPerMs).roundToLong())
+                            }
+                            draggingText = -1
+                            dragX = 0f
+                        }
                         val from = dragging
                         val to = indexAt(startX + dragX)
                         dragging = -1
@@ -139,6 +175,7 @@ fun ClipTimeline(
                         if (from >= 0 && to != null && to != from) onMove(from, to)
                     },
                     onDragCancel = {
+                        draggingText = -1
                         dragging = -1
                         dragX = 0f
                     },
@@ -148,6 +185,35 @@ fun ClipTimeline(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    if (down.position.y >= LANE_TOP.toPx()) {
+                        val t = textList.firstOrNull { it.id == chosenText } ?: return@awaitEachGesture
+                        val pxPerMs = SECOND.toPx() * zoomRef[0] / 1000f
+                        val left = size.width / 2f + (t.startMs - pos) * pxPerMs
+                        val right = left + t.lengthMs * pxPerMs
+                        val reach = 12.dp.toPx() + 8.dp.toPx()
+                        val edge = when {
+                            down.position.x in (left - 8.dp.toPx())..(left + reach) -> Edge.Start
+                            down.position.x in (right - reach)..(right + 8.dp.toPx()) -> Edge.End
+                            else -> return@awaitEachGesture
+                        }
+                        down.consume()
+                        textTrimEdge = edge.ordinal
+                        trimDelta = 0L
+                        var moved = 0f
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            moved += change.positionChange().x
+                            change.consume()
+                            trimDelta = (moved / pxPerMs).roundToLong()
+                        }
+                        val d = trimDelta
+                        textTrimEdge = -1
+                        trimDelta = 0L
+                        if (edge == Edge.Start) onTrimText(t.id, t.startMs + d, t.endMs) else onTrimText(t.id, t.startMs, t.endMs + d)
+                        return@awaitEachGesture
+                    }
                     val index = chosen
                     val clip = list.getOrNull(index) ?: return@awaitEachGesture
                     val pxPerMs = SECOND.toPx() * zoomRef[0] / 1000f
@@ -235,6 +301,35 @@ fun ClipTimeline(
                 drawText(laid, topLeft = Offset(x0 + padX, y + 4.dp.toPx()))
             }
             if (i == selected) handles(x0, y, w, blockH, accent)
+        }
+
+        // The text track: purple pills under the clips.
+        val laneY = LANE_TOP.toPx()
+        val laneH = 26.dp.toPx()
+        val pillR = CornerRadius(7.dp.toPx())
+        texts.forEach { t ->
+            var ts = t.startMs
+            var te = t.endMs
+            if (t.id == selectedText && textTrimEdge >= 0) {
+                if (textTrimEdge == Edge.Start.ordinal) ts = (ts + trimDelta).coerceIn(0, te - 300) else te = (te + trimDelta).coerceIn(ts + 300, total)
+            }
+            val shift = if (t.id == draggingText) dragX else 0f
+            val px0 = x(ts) + 1.dp.toPx() + shift
+            val pw = ((te - ts) * pxPerMs - 2.dp.toPx()).coerceAtLeast(2f)
+            if (px0 > size.width || px0 + pw < 0) return@forEach
+            val sel = t.id == selectedText
+            drawRoundRect(if (sel) TEXT_SEL else TEXT_BG, Offset(px0, laneY), Size(pw, laneH), pillR)
+            val label = t.text.replace('\n', ' ').ifBlank { "Text" }
+            val laid = measurer.measure(label, TextStyle(color = TEXT_INK, fontSize = 11.sp), maxLines = 1)
+            clipRect(px0, laneY, px0 + pw, laneY + laneH) {
+                drawText(laid, topLeft = Offset(px0 + if (sel) 16.dp.toPx() else 8.dp.toPx(), laneY + (laneH - laid.size.height) / 2))
+            }
+            if (sel) {
+                drawRoundRect(TEXT_ACCENT, Offset(px0, laneY), Size(pw, laneH), pillR, style = Stroke(2.dp.toPx()))
+                val hw = 12.dp.toPx()
+                drawPath(Path().apply { addRoundRect(RoundRect(px0, laneY, px0 + hw, laneY + laneH, topLeftCornerRadius = pillR, bottomLeftCornerRadius = pillR)) }, TEXT_ACCENT)
+                drawPath(Path().apply { addRoundRect(RoundRect(px0 + pw - hw, laneY, px0 + pw, laneY + laneH, topRightCornerRadius = pillR, bottomRightCornerRadius = pillR)) }, TEXT_ACCENT)
+            }
         }
 
         // The playhead, fixed in the middle.

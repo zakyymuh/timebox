@@ -1,6 +1,7 @@
 package dev.zakyymuh.cut
 
 import android.app.Application
+import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.compose.runtime.getValue
@@ -9,6 +10,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
@@ -18,11 +20,19 @@ import androidx.media3.exoplayer.ExoPlayer
 import dev.zakyymuh.cut.ui.frameKey
 import dev.zakyymuh.timebox.core.cut.Clip
 import dev.zakyymuh.timebox.core.cut.Framing
+import dev.zakyymuh.timebox.core.cut.TextBox
+import dev.zakyymuh.timebox.core.cut.Texts
 import dev.zakyymuh.timebox.core.cut.Timeline
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -57,6 +67,27 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     var captionTest by mutableStateOf<CaptionTest>(CaptionTest.Idle)
         private set
 
+    var texts by mutableStateOf<List<TextBox>>(emptyList())
+        private set
+    /** The selected text box, or -1. A selected text and a selected clip never coexist. */
+    var selectedText by mutableLongStateOf(-1L)
+        private set
+    /** The text sheet is open for [selectedText]. */
+    var editingText by mutableStateOf(false)
+
+    // ---- the draft being edited ----
+    var draftId by mutableStateOf<String?>(null)
+        private set
+    var draftName by mutableStateOf("")
+        private set
+    private var exported by mutableStateOf(false)
+    /** Clips whose video is gone from the gallery. */
+    var missing by mutableStateOf<Set<Long>>(emptySet())
+        private set
+    var drafts by mutableStateOf<List<Draft>>(emptyList())
+        private set
+    val draftThumbs = mutableStateMapOf<String, ImageBitmap>()
+
     /** Filmstrip frames, by `frameKey(uri, second)`. */
     val frames = mutableStateMapOf<String, ImageBitmap>()
     private var framesJob: Job? = null
@@ -66,6 +97,15 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     val totalMs: Long get() = Timeline.totalMs(clips)
 
     init {
+        // Autosave: every change to the edit is written half a second after it settles.
+        viewModelScope.launch {
+            snapshotFlow { listOf(clips, texts, draftName, exported) }
+                .drop(1)
+                .collectLatest {
+                    delay(500)
+                    saveNow()
+                }
+        }
         // The playhead. Polling is simplest: ExoPlayer has no position callback.
         viewModelScope.launch {
             while (isActive) {
@@ -97,7 +137,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             adding = true
             val app = getApplication<Application>()
             val added = withContext(Dispatchers.IO) {
-                uris.mapNotNull { uri -> ClipProbe.probe(app, uri, nextId++) }
+                uris.mapNotNull { uri ->
+                    // So a draft can open this video again after a restart.
+                    runCatching { app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                    ClipProbe.probe(app, uri, nextId++)
+                }
             }
             val at = positionMs
             set(clips + added, at)
@@ -110,7 +154,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         player.stop()
         player.clearMediaItems()
         clips = emptyList()
+        texts = emptyList()
         selected = -1
+        selectedText = -1
+        editingText = false
+        missing = emptySet()
         positionMs = 0
         framesJob?.cancel()
         frames.clear()
@@ -130,6 +178,65 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun select(index: Int) {
         selected = index
+        selectedText = -1
+        editingText = false
+    }
+
+    // ---- text boxes ----
+
+    fun selectText(id: Long) {
+        selectedText = id
+        selected = -1
+    }
+
+    fun clearTextSelection() {
+        selectedText = -1
+        editingText = false
+    }
+
+    fun addText() {
+        val id = nextId++
+        val before = texts.size
+        texts = Texts.add(texts, id, positionMs, totalMs)
+        if (texts.size == before) return
+        selectText(id)
+        editingText = true
+    }
+
+    fun updateText(id: Long, change: (TextBox) -> TextBox) {
+        texts = Texts.update(texts, id, change)
+    }
+
+    fun trimText(id: Long, startMs: Long, endMs: Long) {
+        texts = Texts.trim(texts, id, startMs, endMs, totalMs)
+    }
+
+    fun moveText(id: Long, startMs: Long) {
+        texts = Texts.moveTo(texts, id, startMs, totalMs)
+    }
+
+    fun splitText(): Boolean {
+        val before = texts.size
+        texts = Texts.split(texts, selectedText, positionMs, nextId++)
+        return texts.size != before
+    }
+
+    fun copyText() {
+        val id = nextId++
+        texts = Texts.copy(texts, selectedText, id, totalMs)
+        selectText(id)
+    }
+
+    fun deleteText() {
+        texts = Texts.remove(texts, selectedText)
+        clearTextSelection()
+    }
+
+    /** Empty boxes left behind when the sheet closes are removed. */
+    fun closeTextSheet() {
+        editingText = false
+        texts = texts.filter { it.text.isNotBlank() }
+        if (texts.none { it.id == selectedText }) selectedText = -1
     }
 
     /** The clip a tool works on: the selected one, else the one under the playhead (and selects it). */
@@ -203,6 +310,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun set(list: List<Clip>, keepAtMs: Long) {
         clips = list
+        texts = Texts.fit(texts, Timeline.totalMs(list))
         val spot = Timeline.locate(list, keepAtMs)
         if (spot == null) {
             player.stop()
@@ -250,7 +358,113 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun startExport() {
         if (clips.isEmpty() || exporter.isRunning) return
         player.pause()
-        exporter.start(clips) { export = it }
+        if (missing.isNotEmpty()) {
+            export = ExportState.Failed("A clip's video was deleted from the gallery. Delete that clip (the grey one) and export again.")
+            return
+        }
+        exporter.start(clips, texts.filter { it.text.isNotBlank() }) {
+            export = it
+            if (it is ExportState.Done) exported = true
+        }
+    }
+
+    // ---- drafts ----
+
+    fun refreshDrafts() {
+        viewModelScope.launch {
+            drafts = withContext(Dispatchers.IO) { DraftStore.list(getApplication()) }
+        }
+    }
+
+    /** Starts a fresh draft, named after now. */
+    fun newDraft() {
+        clear()
+        draftId = UUID.randomUUID().toString()
+        draftName = SimpleDateFormat("d MMM, HH:mm", Locale.getDefault()).format(Date())
+        exported = false
+    }
+
+    fun openDraft(d: Draft) {
+        clear()
+        draftId = d.id
+        draftName = d.name
+        exported = d.exported
+        nextId = (d.clips.map { it.id } + d.texts.map { it.id }).maxOrNull()?.plus(1) ?: 1L
+        texts = d.texts
+        set(d.clips, 0)
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            missing = withContext(Dispatchers.IO) {
+                d.clips.filter { c ->
+                    runCatching { app.contentResolver.openAssetFileDescriptor(Uri.parse(c.uri), "r")?.close() }.isFailure
+                }.map { it.id }.toSet()
+            }
+        }
+    }
+
+    fun renameDraft(d: Draft, name: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { DraftStore.save(getApplication(), d.copy(name = name.ifBlank { d.name })) }
+            if (draftId == d.id) draftName = name.ifBlank { d.name }
+            refreshDrafts()
+        }
+    }
+
+    fun duplicateDraft(d: Draft) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                DraftStore.save(getApplication(), d.copy(id = UUID.randomUUID().toString(), name = d.name + " copy", editedAt = System.currentTimeMillis(), exported = false))
+            }
+            refreshDrafts()
+        }
+    }
+
+    fun deleteDraft(d: Draft) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { DraftStore.delete(getApplication(), d.id) }
+            if (draftId == d.id) {
+                clear()
+                draftId = null
+            }
+            draftThumbs.remove(d.id)
+            refreshDrafts()
+        }
+    }
+
+    /** The first frame of a draft, for its tile on Home. */
+    fun loadDraftThumb(d: Draft) {
+        if (draftThumbs.containsKey(d.id)) return
+        val first = d.clips.firstOrNull() ?: return
+        viewModelScope.launch {
+            val image = withContext(Dispatchers.IO) {
+                val r = MediaMetadataRetriever()
+                try {
+                    r.setDataSource(getApplication(), Uri.parse(first.uri))
+                    ClipProbe.frame(r, first.startMs, 480)?.asImageBitmap()
+                } catch (e: Exception) {
+                    null
+                } finally {
+                    r.release()
+                }
+            } ?: return@launch
+            draftThumbs[d.id] = image
+        }
+    }
+
+    /** Leaving the editor: save now rather than in half a second, then refresh Home. */
+    fun leave() {
+        player.pause()
+        viewModelScope.launch {
+            saveNow()
+            drafts = withContext(Dispatchers.IO) { DraftStore.list(getApplication()) }
+        }
+    }
+
+    private suspend fun saveNow() {
+        val id = draftId ?: return
+        if (clips.isEmpty()) return
+        val draft = Draft(id, draftName, System.currentTimeMillis(), exported, clips, texts)
+        withContext(Dispatchers.IO) { DraftStore.save(getApplication(), draft) }
     }
 
     fun cancelExport() {
