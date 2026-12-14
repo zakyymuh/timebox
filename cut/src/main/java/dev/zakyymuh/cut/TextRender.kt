@@ -34,7 +34,7 @@ object TextRender {
         return bmp
     }
 
-    private fun typeface(context: Context, font: Int): Typeface = typefaces.getOrPut(font) {
+    internal fun typeface(context: Context, font: Int): Typeface = typefaces.getOrPut(font) {
         val id = when (font) {
             1 -> R.font.bebas_neue
             2 -> R.font.playfair_italic
@@ -53,12 +53,7 @@ object TextRender {
             typeface = typeface(context, box.font)
             this.textSize = textSize
             this.color = ink
-            // The variable fonts default to regular; these weights match the mockups.
-            fontVariationSettings = when (box.font) {
-                0 -> "'wght' 800"
-                2, 3 -> "'wght' 700"
-                else -> null
-            }
+            fontVariationSettings = weight(box.font)
             if (box.background == 0) setShadowLayer(textSize * 0.12f, 0f, textSize * 0.04f, Color.argb(140, 0, 0, 0))
         }
         val maxWidth = (ExportSpec.WIDTH * 0.9f).toInt()
@@ -82,6 +77,13 @@ object TextRender {
         canvas.translate(pad, pad)
         layout.draw(canvas)
         return bmp
+    }
+
+    /** The variable fonts default to regular; these weights match the mockups. */
+    internal fun weight(font: Int): String? = when (font) {
+        0 -> "'wght' 800"
+        2, 3 -> "'wght' 700"
+        else -> null
     }
 
     private fun luminance(c: Int): Double =

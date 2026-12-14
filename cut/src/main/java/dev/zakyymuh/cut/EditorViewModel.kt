@@ -18,7 +18,11 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import dev.zakyymuh.cut.ui.frameKey
+import dev.zakyymuh.timebox.core.cut.Caption
+import dev.zakyymuh.timebox.core.cut.CaptionStyle
+import dev.zakyymuh.timebox.core.cut.Captions
 import dev.zakyymuh.timebox.core.cut.Clip
+import dev.zakyymuh.timebox.core.cut.Word
 import dev.zakyymuh.timebox.core.cut.Framing
 import dev.zakyymuh.timebox.core.cut.TextBox
 import dev.zakyymuh.timebox.core.cut.Texts
@@ -37,13 +41,16 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** What the hidden caption test is doing. */
-sealed interface CaptionTest {
-    data object Idle : CaptionTest
-    data class Busy(val step: String) : CaptionTest
-    data class Result(val summary: String, val wordsOk: Boolean, val lines: List<String>) : CaptionTest
-    data class Failed(val message: String) : CaptionTest
+/** Auto captions being made: the model download, then listening clip by clip. */
+sealed interface Listening {
+    data object Idle : Listening
+    /** [progress] is 0..1, or null when there's no telling. */
+    data class Busy(val step: String, val progress: Float?) : Listening
+    data class Failed(val message: String) : Listening
 }
+
+/** Which caption sheet is open. */
+enum class CaptionSheet { None, Edit, Style }
 
 /**
  * The edit in progress: the clip list, what's selected, the preview player and the export.
@@ -64,8 +71,22 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var export by mutableStateOf<ExportState>(ExportState.Idle)
         private set
-    var captionTest by mutableStateOf<CaptionTest>(CaptionTest.Idle)
+
+    // ---- auto captions ----
+    var captions by mutableStateOf<List<Caption>>(emptyList())
         private set
+    var captionStyle by mutableStateOf(CaptionStyle())
+        private set
+    /** The captions track is selected (navbar shows the caption tools). */
+    var captionsSelected by mutableStateOf(false)
+        private set
+    /** The caption line whose timing is being trimmed on the timeline, or -1. */
+    var selectedCaption by mutableLongStateOf(-1L)
+        private set
+    var captionSheet by mutableStateOf(CaptionSheet.None)
+    var listening by mutableStateOf<Listening>(Listening.Idle)
+        private set
+    private var listenJob: Job? = null
 
     var texts by mutableStateOf<List<TextBox>>(emptyList())
         private set
@@ -99,7 +120,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     init {
         // Autosave: every change to the edit is written half a second after it settles.
         viewModelScope.launch {
-            snapshotFlow { listOf(clips, texts, draftName, exported) }
+            snapshotFlow { listOf(clips, texts, captions, captionStyle, draftName, exported) }
                 .drop(1)
                 .collectLatest {
                     delay(500)
@@ -155,6 +176,13 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         player.clearMediaItems()
         clips = emptyList()
         texts = emptyList()
+        captions = emptyList()
+        captionStyle = CaptionStyle()
+        captionsSelected = false
+        selectedCaption = -1
+        captionSheet = CaptionSheet.None
+        listenJob?.cancel()
+        listening = Listening.Idle
         selected = -1
         selectedText = -1
         editingText = false
@@ -180,6 +208,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         selected = index
         selectedText = -1
         editingText = false
+        captionsSelected = false
+        selectedCaption = -1
     }
 
     // ---- text boxes ----
@@ -187,6 +217,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun selectText(id: Long) {
         selectedText = id
         selected = -1
+        captionsSelected = false
+        selectedCaption = -1
     }
 
     fun clearTextSelection() {
@@ -311,6 +343,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private fun set(list: List<Clip>, keepAtMs: Long) {
         clips = list
         texts = Texts.fit(texts, Timeline.totalMs(list))
+        captions = Captions.fit(captions, Timeline.totalMs(list))
         val spot = Timeline.locate(list, keepAtMs)
         if (spot == null) {
             player.stop()
@@ -362,7 +395,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             export = ExportState.Failed("A clip's video was deleted from the gallery. Delete that clip (the grey one) and export again.")
             return
         }
-        exporter.start(clips, texts.filter { it.text.isNotBlank() }) {
+        exporter.start(clips, texts.filter { it.text.isNotBlank() }, captions.filter { it.words.isNotEmpty() }, captionStyle) {
             export = it
             if (it is ExportState.Done) exported = true
         }
@@ -389,8 +422,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         draftId = d.id
         draftName = d.name
         exported = d.exported
-        nextId = (d.clips.map { it.id } + d.texts.map { it.id }).maxOrNull()?.plus(1) ?: 1L
+        nextId = (d.clips.map { it.id } + d.texts.map { it.id } + d.captions.map { it.id }).maxOrNull()?.plus(1) ?: 1L
         texts = d.texts
+        captions = d.captions
+        captionStyle = d.captionStyle
         set(d.clips, 0)
         val app = getApplication<Application>()
         viewModelScope.launch {
@@ -463,7 +498,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun saveNow() {
         val id = draftId ?: return
         if (clips.isEmpty()) return
-        val draft = Draft(id, draftName, System.currentTimeMillis(), exported, clips, texts)
+        val draft = Draft(id, draftName, System.currentTimeMillis(), exported, clips, texts, captions, captionStyle)
         withContext(Dispatchers.IO) { DraftStore.save(getApplication(), draft) }
     }
 
@@ -476,43 +511,141 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         export = ExportState.Idle
     }
 
-    // ---- hidden caption test (batch 1): does Moonshine give word timings on this phone? ----
+    // ---- auto captions ----
 
-    fun runCaptionTest() {
-        val clip = clips.getOrNull(selected) ?: clips.firstOrNull() ?: return
-        if (captionTest is CaptionTest.Busy) return
-        viewModelScope.launch {
+    /** The Captions navbar item: make them the first time, select them after that. */
+    fun captionsTool() {
+        if (captions.isEmpty()) generateCaptions() else selectCaptions()
+    }
+
+    fun selectCaptions(lineId: Long = -1) {
+        captionsSelected = true
+        selectedCaption = lineId
+        selected = -1
+        selectedText = -1
+        editingText = false
+    }
+
+    fun clearCaptionSelection() {
+        captionsSelected = false
+        selectedCaption = -1
+        closeCaptionSheet()
+    }
+
+    /**
+     * Listens to every clip with Moonshine, on the phone, and replaces the captions. Muted
+     * clips and clips without sound are skipped. The model is downloaded the first time.
+     */
+    fun generateCaptions() {
+        if (clips.isEmpty() || listenJob?.isActive == true) return
+        player.pause()
+        val list = clips
+        val total = Timeline.totalMs(list)
+        listenJob = viewModelScope.launch {
             val app = getApplication<Application>()
             try {
-                captionTest = CaptionTest.Busy("Checking the speech model…")
+                listening = Listening.Busy("Getting the speech model ready…", null)
                 val dir = withContext(Dispatchers.IO) {
-                    SpeechEngine.download(app) { step -> captionTest = CaptionTest.Busy(step) }
+                    SpeechEngine.download(app) { step -> listening = Listening.Busy(step, null) }
                 }
-                captionTest = CaptionTest.Busy("Reading the clip's sound…")
-                val pcm = withContext(Dispatchers.IO) {
-                    AudioPcm.speech(app, Uri.parse(clip.uri), clip.startMs, clip.endMs)
+                listening = Listening.Busy("Listening to your clips…", 0f)
+                val transcriber = withContext(Dispatchers.Default) { SpeechEngine.open(dir) }
+                val words = ArrayList<Word>()
+                try {
+                    var offset = 0L
+                    for (clip in list) {
+                        listening = Listening.Busy("Listening to your clips…", offset.toFloat() / total.coerceAtLeast(1))
+                        if (!clip.muted && clip.volume > 0f) {
+                            // A clip with no sound track just has no captions.
+                            val pcm = withContext(Dispatchers.IO) {
+                                runCatching { AudioPcm.speech(app, Uri.parse(clip.uri), clip.startMs, clip.endMs) }.getOrNull()
+                            }
+                            if (pcm != null && pcm.isNotEmpty()) {
+                                val raw = withContext(Dispatchers.Default) { SpeechEngine.words(transcriber, pcm) }
+                                words += Captions.place(raw, offset, clip.lengthMs)
+                            }
+                        }
+                        ensureActive()
+                        offset += clip.lengthMs
+                    }
+                } finally {
+                    // Not in withContext: on cancel that would be skipped and leak the model.
+                    transcriber.close()
                 }
-                val seconds = pcm.size / 16_000f
-                captionTest = CaptionTest.Busy("Transcribing %.1f s of sound…".format(seconds))
-                val started = System.currentTimeMillis()
-                val transcript = withContext(Dispatchers.Default) { SpeechEngine.transcribe(dir, pcm) }
-                val took = (System.currentTimeMillis() - started) / 1000f
-
-                val lines = transcript.lines.orEmpty()
-                val words = lines.sumOf { it.words?.size ?: 0 }
-                val shown = lines.map { line ->
-                    val timed = line.words.orEmpty().joinToString(" ") { w -> "%s[%.2f–%.2f]".format(w.word, w.start, w.end) }
-                    "%.2f s  %s\n%s".format(line.startTime, line.text, timed.ifEmpty { "(no word timings)" })
+                if (words.isEmpty()) {
+                    listening = Listening.Failed("No speech heard in these clips.")
+                    return@launch
                 }
-                captionTest = CaptionTest.Result(
-                    summary = "Word timing: " + (if (words > 0) "OK, $words words" else "EMPTY, need the fallback") +
-                        "\n${lines.size} lines from %.1f s of sound, transcribed in %.1f s".format(seconds, took),
-                    wordsOk = words > 0,
-                    lines = shown,
-                )
+                val firstId = nextId
+                captions = Captions.fit(Captions.chunk(words, captionStyle.perLine, firstId), totalMs)
+                nextId = firstId + captions.size + 1
+                listening = Listening.Idle
+                selectCaptions()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                listening = Listening.Idle
+                throw e
             } catch (e: Throwable) {
-                captionTest = CaptionTest.Failed(e.message ?: e.javaClass.simpleName)
+                listening = Listening.Failed(e.message ?: e.javaClass.simpleName)
             }
+        }
+    }
+
+    fun cancelListening() {
+        listenJob?.cancel()
+        listening = Listening.Idle
+    }
+
+    fun closeListening() {
+        listening = Listening.Idle
+    }
+
+    fun deleteCaptions() {
+        captions = emptyList()
+        clearCaptionSelection()
+    }
+
+    fun retypeCaption(id: Long, text: String) {
+        captions = Captions.retype(captions, id, text)
+    }
+
+    /** Splits line [id] before word [at]. False when that's its first or past its last word. */
+    fun splitCaption(id: Long, at: Int): Boolean {
+        val before = captions.size
+        captions = Captions.split(captions, id, at, nextId++)
+        return captions.size != before
+    }
+
+    /** Joins line [id] onto the line before; returns that line's id, or [id] when it's first. */
+    fun mergeCaptionUp(id: Long): Long {
+        val i = captions.indexOfFirst { it.id == id }
+        if (i <= 0) return id
+        val prev = captions[i - 1].id
+        captions = Captions.mergeUp(captions, id)
+        return prev
+    }
+
+    fun trimCaption(id: Long, startMs: Long, endMs: Long) {
+        captions = Captions.trim(captions, id, startMs, endMs, totalMs)
+    }
+
+    fun setCaptionStyle(style: CaptionStyle) {
+        val old = captionStyle
+        captionStyle = style
+        if (style.perLine != old.perLine) {
+            val firstId = nextId
+            captions = Captions.rechunk(captions, style.perLine, firstId)
+            nextId = firstId + captions.size + 1
+            selectedCaption = -1
+        }
+    }
+
+    /** Lines emptied while editing are dropped when the sheet closes. */
+    fun closeCaptionSheet() {
+        captionSheet = CaptionSheet.None
+        captions = captions.filter { it.words.isNotEmpty() }
+        if (captions.isEmpty()) {
+            captionsSelected = false
+            selectedCaption = -1
         }
     }
 

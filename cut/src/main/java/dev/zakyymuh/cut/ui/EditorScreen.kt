@@ -64,6 +64,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Refresh
+import dev.zakyymuh.cut.CaptionSheet
 import dev.zakyymuh.cut.EditorViewModel
 import dev.zakyymuh.cut.ExportState
 import dev.zakyymuh.cut.Exporter
@@ -76,7 +79,6 @@ fun EditorScreen(
     editor: EditorViewModel,
     onBack: () -> Unit,
     onAddClips: () -> Unit,
-    onCaptionTest: () -> Unit,
     onCrop: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -85,7 +87,7 @@ fun EditorScreen(
     Box(Modifier.fillMaxSize().background(Fresh.Page)) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                // Top bar. Long-press the title for the hidden caption test.
+                // Top bar.
                 Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconCircle(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onBack)
                     Text(
@@ -95,8 +97,7 @@ fun EditorScreen(
                         fontSize = 22.sp,
                         modifier = Modifier
                             .padding(start = 14.dp)
-                            .weight(1f)
-                            .pointerInput(Unit) { detectTapGestures(onLongPress = { onCaptionTest() }) },
+                            .weight(1f),
                     )
                     IconCircle(
                         Icons.Rounded.IosShare,
@@ -124,14 +125,17 @@ fun EditorScreen(
                         if (playing != null && playing.id in editor.missing) {
                             Text("This clip's video was deleted", color = Color.White, modifier = Modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(10.dp))
                         }
-                        if (!editor.playing && !editor.editingText) {
+                        val sheetOpen = editor.editingText || editor.captionSheet != CaptionSheet.None
+                        if (!editor.playing && !sheetOpen) {
                             Icon(Icons.Rounded.PlayArrow, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(64.dp))
                         }
+                        CaptionLayer(editor, Modifier.fillMaxSize())
                         TextLayer(editor, Modifier.fillMaxSize())
                     }
                 }
 
-                val editing = editor.editingText && editor.texts.any { it.id == editor.selectedText }
+                val editing = editor.editingText && editor.texts.any { it.id == editor.selectedText } ||
+                    editor.captionSheet != CaptionSheet.None
                 if (!editing) {
                 // Small play button and the exact time.
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -168,6 +172,11 @@ fun EditorScreen(
                         onSelectText = editor::selectText,
                         onTrimText = editor::trimText,
                         onMoveText = editor::moveText,
+                        captions = editor.captions,
+                        captionsSelected = editor.captionsSelected,
+                        selectedCaption = editor.selectedCaption,
+                        onSelectCaption = editor::selectCaptions,
+                        onTrimCaption = editor::trimCaption,
                     )
                     Box(
                         Modifier
@@ -189,6 +198,11 @@ fun EditorScreen(
                 TextSheet(editor, sheetBox)
                 return@Column
             }
+            when (editor.captionSheet) {
+                CaptionSheet.Edit -> { CaptionEditSheet(editor); return@Column }
+                CaptionSheet.Style -> { CaptionStyleSheet(editor); return@Column }
+                CaptionSheet.None -> Unit
+            }
 
             // Floating navbar.
             val has = editor.clips.isNotEmpty()
@@ -202,6 +216,14 @@ fun EditorScreen(
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 6.dp, vertical = 6.dp),
             ) {
+                if (editor.captionsSelected) {
+                    NavItem(Icons.AutoMirrored.Rounded.ArrowBack, "Clips", true) { editor.clearCaptionSelection() }
+                    NavItem(Icons.Rounded.Edit, "Edit", true) { editor.pause(); editor.captionSheet = CaptionSheet.Edit }
+                    NavItem(Icons.Rounded.Palette, "Style", true) { editor.captionSheet = CaptionSheet.Style }
+                    NavItem(Icons.Rounded.Refresh, "Redo", true) { editor.generateCaptions() }
+                    NavItem(Icons.Rounded.Delete, "Delete", true) { editor.deleteCaptions() }
+                    return@Row
+                }
                 if (editor.selectedText >= 0) {
                     NavItem(Icons.AutoMirrored.Rounded.ArrowBack, "Clips", true) { editor.clearTextSelection() }
                     NavItem(Icons.Rounded.Edit, "Edit", true) { editor.editingText = true }
@@ -220,7 +242,7 @@ fun EditorScreen(
                 NavItem(Icons.Rounded.Rotate90DegreesCw, "Rotate", has) { if (editor.target() >= 0) onCrop() }
                 NavItem(Icons.AutoMirrored.Rounded.VolumeUp, "Volume", has) { volumeFor = editor.target() }
                 NavItem(Icons.Rounded.TextFields, "Text", has) { editor.pause(); editor.addText() }
-                NavItem(Icons.Rounded.ClosedCaption, "Captions", false) {}
+                NavItem(Icons.Rounded.ClosedCaption, "Captions", has) { editor.captionsTool() }
             }
         }
 
@@ -235,6 +257,8 @@ fun EditorScreen(
                 onDone = { volumeFor = -1 },
             )
         }
+
+        ListeningOverlay(editor)
 
         ExportOverlay(
             state = editor.export,

@@ -14,6 +14,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import dev.zakyymuh.timebox.core.cut.Pcm
+import dev.zakyymuh.timebox.core.cut.RawWord
 import java.io.File
 import java.nio.ByteOrder
 
@@ -120,19 +121,31 @@ object SpeechEngine {
         AssetDownloader().ensureModelPresent(dir, spec) { path, index, total, done, size ->
             val mb = done / 1_000_000
             val of = if (size > 0) " of ${size / 1_000_000} MB" else " MB"
-            onProgress("Downloading the speech model, file $index of $total ($path): $mb$of")
+            onProgress("Downloading the speech model once · file $index of $total · $mb$of")
         }
         return dir
     }
 
-    /** Transcribes 16 kHz mono [pcm]. Blocking, and slow on long clips. */
-    fun transcribe(dir: File, pcm: FloatArray): Transcript {
-        val transcriber = Transcriber(listOf(TranscriberOption("word_timestamps", "true")))
-        try {
-            transcriber.loadFromFiles(dir.absolutePath + "/", ARCH)
-            return transcriber.transcribeWithoutStreaming(pcm, Pcm.SPEECH_RATE)
-        } finally {
-            transcriber.close()
+    /** Loads the model for a run of clips. Blocking; close it when done. */
+    fun open(dir: File): Transcriber =
+        Transcriber(listOf(TranscriberOption("word_timestamps", "true"))).also {
+            try {
+                it.loadFromFiles(dir.absolutePath + "/", ARCH)
+            } catch (e: Throwable) {
+                it.close()
+                throw e
+            }
+        }
+
+    /** The timed words of 16 kHz mono [pcm], in seconds from its start. Blocking, and slow. */
+    fun words(transcriber: Transcriber, pcm: FloatArray): List<RawWord> {
+        val transcript: Transcript = transcriber.transcribeWithoutStreaming(pcm, Pcm.SPEECH_RATE)
+        return transcript.lines.orEmpty().flatMap { line ->
+            val words = line.words.orEmpty()
+            // Word times should count from the start of the sound; if they look like they
+            // count from the start of their line instead, move them there.
+            val shift = if (line.startTime > 0.5f && (words.firstOrNull()?.start ?: 0f) < line.startTime - 0.25f) line.startTime else 0f
+            words.map { RawWord(it.word ?: "", it.start + shift, it.end + shift) }
         }
     }
 }
