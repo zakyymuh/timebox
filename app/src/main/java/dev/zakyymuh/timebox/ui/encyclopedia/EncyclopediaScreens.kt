@@ -66,7 +66,7 @@ private fun EntryCards(entries: List<PlantInfo>, onOpen: (String) -> Unit) {
                         )
                     }
                     Spacer(Modifier.width(12.dp))
-                    Glyph(Glyphs.Forward, tint = Fresh.InkSoft)
+                    Glyph(Glyphs.Forward, tint = Fresh.Ink)
                 }
             }
         }
@@ -123,7 +123,7 @@ fun EntryScreen(id: String, onBack: () -> Unit) {
 private fun CareCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, text: String) {
     SoftCard(color = Fresh.Pastel, corner = 20.dp, modifier = Modifier.padding(top = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Glyph(icon, tint = Fresh.GreenDeep, size = 20.dp)
+            Glyph(icon, tint = Fresh.Ink, size = 20.dp)
             Spacer(Modifier.width(8.dp))
             Text(title, style = MaterialTheme.typography.titleMedium, color = Fresh.GreenDeep)
         }

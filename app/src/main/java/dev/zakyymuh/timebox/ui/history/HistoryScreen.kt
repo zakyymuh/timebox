@@ -66,7 +66,7 @@ fun HistoryScreen(viewModel: HistoryViewModel, onBack: () -> Unit) {
                 value = text,
                 onValueChange = { text = it; viewModel.search(it) },
                 placeholder = { Text("Search a plant or event", color = Fresh.InkSoft) },
-                leadingIcon = { Glyph(Glyphs.Search, tint = Fresh.InkSoft) },
+                leadingIcon = { Glyph(Glyphs.Search, tint = Fresh.Ink) },
                 singleLine = true,
                 shape = RoundedCornerShape(20.dp),
                 colors = softFieldColors(),
@@ -143,7 +143,7 @@ private fun EventRow(event: HistoryEvent, showDate: Boolean) {
     }
     SoftCard(corner = 18.dp, modifier = Modifier.padding(bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Glyph(icon, tint = Fresh.GreenDeep)
+            Glyph(icon, tint = Fresh.Ink)
             Spacer(Modifier.width(12.dp))
             Text(
                 event.text,

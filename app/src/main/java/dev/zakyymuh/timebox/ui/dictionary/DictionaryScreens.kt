@@ -115,7 +115,7 @@ private fun SpeciesCard(row: DictionaryRow, onClick: () -> Unit) {
                 }
             }
             Spacer(Modifier.width(12.dp))
-            Glyph(Glyphs.Forward, tint = Fresh.InkSoft)
+            Glyph(Glyphs.Forward, tint = Fresh.Ink)
         }
     }
 }
@@ -130,7 +130,7 @@ private fun EntryCards(entries: List<PlantInfo>, onOpen: (String) -> Unit) {
                     Text(entry.summary, style = MaterialTheme.typography.bodyMedium, color = Fresh.InkSoft, modifier = Modifier.padding(top = 4.dp))
                 }
                 Spacer(Modifier.width(12.dp))
-                Glyph(Glyphs.Forward, tint = Fresh.InkSoft)
+                Glyph(Glyphs.Forward, tint = Fresh.Ink)
             }
         }
     }
@@ -193,7 +193,7 @@ fun SpeciesScreen(
         linkedEntry(row)?.let { entry ->
             SoftCard(color = Fresh.Pastel, corner = 20.dp, onClick = { onOpenEntry(entry.id) }, modifier = Modifier.padding(top = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Glyph(Glyphs.Dictionary, tint = Fresh.GreenDeep)
+                    Glyph(Glyphs.Dictionary, tint = Fresh.Ink)
                     Spacer(Modifier.width(10.dp))
                     Text("Read about ${entry.name}", style = MaterialTheme.typography.titleMedium, color = Fresh.GreenDeep)
                 }
@@ -214,7 +214,7 @@ private fun humidityAbout(h: Humidity): String = when (h) {
 private fun CareCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, text: String) {
     SoftCard(color = Fresh.Pastel, corner = 20.dp, modifier = Modifier.padding(top = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Glyph(icon, tint = Fresh.GreenDeep, size = 20.dp)
+            Glyph(icon, tint = Fresh.Ink, size = 20.dp)
             Spacer(Modifier.width(8.dp))
             Text(title, style = MaterialTheme.typography.titleMedium, color = Fresh.GreenDeep)
         }

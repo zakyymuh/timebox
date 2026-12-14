@@ -238,7 +238,7 @@ fun PhotoNoteDialog(
                 )
                 onMakeDefault?.let {
                     TextButton(onClick = it, modifier = Modifier.padding(top = 10.dp)) {
-                        Glyph(Glyphs.Star, tint = Fresh.GreenDeep, size = 18.dp)
+                        Glyph(Glyphs.Star, tint = Fresh.Ink, size = 18.dp)
                         androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 8.dp))
                         Text("Make default picture", color = Fresh.GreenDeep)
                     }

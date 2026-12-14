@@ -325,7 +325,7 @@ private fun DexGrid(
                     item(key = "gone", span = { GridItemSpan(maxLineSpan) }) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
                             Box(Modifier.weight(1f).height(1.dp).background(Fresh.InkSoft.copy(alpha = 0.25f)))
-                            Glyph(Glyphs.Died, tint = Fresh.InkSoft, size = 16.dp, modifier = Modifier.padding(start = 12.dp))
+                            Glyph(Glyphs.Died, tint = Fresh.Ink, size = 16.dp, modifier = Modifier.padding(start = 12.dp))
                             Text(
                                 "Gone, ${gone.size}",
                                 style = Label,
@@ -571,7 +571,7 @@ fun DexDetailScreen(
                     colors = CheckboxDefaults.colors(checkedColor = Fresh.GreenDeep),
                 )
                 Column {
-                    Text("The old pot is empty now", style = MaterialTheme.typography.bodyMedium, color = Fresh.Ink)
+                    Text("The old pot is empty now", style = MaterialTheme.typography.bodyMedium, color = if (link) Fresh.GreenDeep else Fresh.Ink)
                     Text("Removes ${parent.name} and its photos; the new plants keep its name.", style = Small, color = Fresh.InkSoft)
                 }
             }
@@ -783,7 +783,7 @@ fun DexDetailScreen(
                     onClick = { dying = true },
                     modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp).heightIn(min = 44.dp),
                 ) {
-                    Glyph(Glyphs.Died, tint = Fresh.InkSoft, size = 18.dp)
+                    Glyph(Glyphs.Died, tint = Fresh.Ink, size = 18.dp)
                     Spacer(Modifier.width(8.dp))
                     Text("Mark as died", color = Fresh.InkSoft, fontSize = 14.sp)
                 }
@@ -849,7 +849,7 @@ private fun PostActions(
         PostAction(
             if (starred) Glyphs.Star else Glyphs.StarOutline,
             if (starred) "Remove star" else "Star",
-            tint = if (starred) StarGold else Fresh.Ink,
+            tint = Fresh.Ink,
             onClick = onStar,
         )
         onAddPhoto?.let { PostAction(Glyphs.AddPhoto, "Add a photo", onClick = it) }
@@ -935,13 +935,12 @@ private fun FactLine(
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .heightIn(min = 32.dp),
     ) {
-        Glyph(icon, tint = if (link) Fresh.GreenDeep else Fresh.InkSoft, size = 20.dp)
+        Glyph(icon, tint = Fresh.Ink, size = 20.dp)
         Spacer(Modifier.width(10.dp))
         Text(text, style = MaterialTheme.typography.bodyMedium, color = if (link) Fresh.GreenDeep else Fresh.Ink)
     }
 }
 
-private val StarGold = Color(0xFFE0A100)
 
 /**
  * Add or edit: photo, name, species and genus, the day you got it, and notes. A new plant
@@ -1236,7 +1235,7 @@ private fun StarButton(starred: Boolean, onClick: () -> Unit, modifier: Modifier
             if (starred) Glyphs.Star else Glyphs.StarOutline,
             size = if (onPage) 28.dp else 22.dp,
             tint = when {
-                starred -> StarGold
+                starred -> Fresh.Ink
                 onPage -> Fresh.InkSoft
                 else -> Color.White
             },

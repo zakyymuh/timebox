@@ -216,7 +216,7 @@ private fun Story(glyph: ImageVector, label: String, onClick: () -> Unit) {
                 .clip(CircleShape)
                 .background(Fresh.Card),
         ) {
-            Glyph(glyph, tint = Fresh.GreenDeep, size = 26.dp)
+            Glyph(glyph, tint = Fresh.Ink, size = 26.dp)
         }
         Text(label, style = Small, color = Fresh.Ink, modifier = Modifier.padding(top = 4.dp))
     }
@@ -243,7 +243,7 @@ private fun Post(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(36.dp).clip(CircleShape).background(Fresh.Page), contentAlignment = Alignment.Center) {
-                Glyph(icon, tint = Fresh.GreenDeep, size = 20.dp)
+                Glyph(icon, tint = Fresh.Ink, size = 20.dp)
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
@@ -289,7 +289,7 @@ private fun ScheduleLine(plant: Plant, faded: Boolean = false, done: Boolean = f
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
         Box(Modifier.size(10.dp).clip(CircleShape).background(plant.colour.toColor()))
         Spacer(Modifier.width(10.dp))
-        Glyph(plant.location.vector, tint = Fresh.InkSoft, size = 16.dp, description = plant.location.label)
+        Glyph(plant.location.vector, tint = Fresh.Ink, size = 16.dp, description = plant.location.label)
         Spacer(Modifier.width(6.dp))
         Text(
             plant.name,
@@ -298,7 +298,7 @@ private fun ScheduleLine(plant: Plant, faded: Boolean = false, done: Boolean = f
         )
         if (done) {
             Spacer(Modifier.width(6.dp))
-            Glyph(Glyphs.Check, tint = Fresh.GreenDeep, size = 16.dp, description = "Watered")
+            Glyph(Glyphs.Check, tint = Fresh.Ink, size = 16.dp, description = "Watered")
         }
     }
 }

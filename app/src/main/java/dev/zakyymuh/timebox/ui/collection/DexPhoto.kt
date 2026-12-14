@@ -82,7 +82,7 @@ fun DexPhoto(
             if (wished) {
                 Text(text = "?", fontSize = emojiSize, color = Fresh.InkSoft, modifier = Modifier.alpha(0.5f))
             } else {
-                Glyph(Glyphs.Plant, tint = Fresh.InkSoft, size = emojiSize.value.dp)
+                Glyph(Glyphs.Plant, tint = Fresh.Ink, size = emojiSize.value.dp)
             }
         }
     }

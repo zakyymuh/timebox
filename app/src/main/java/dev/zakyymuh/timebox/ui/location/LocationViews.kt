@@ -72,7 +72,7 @@ fun LocationFilter(selected: Location?, onPick: (Location?) -> Unit, modifier: M
 @Composable
 fun LocationIcon(location: Location?, modifier: Modifier = Modifier) {
     if (location == null) return
-    Glyph(location.vector, modifier, tint = Fresh.InkSoft, size = 16.dp, description = location.label)
+    Glyph(location.vector, modifier, tint = Fresh.Ink, size = 16.dp, description = location.label)
 }
 
 /**

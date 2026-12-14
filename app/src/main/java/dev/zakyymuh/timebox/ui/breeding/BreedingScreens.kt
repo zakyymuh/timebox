@@ -114,7 +114,7 @@ fun BreedingListScreen(viewModel: BreedingListViewModel, onBack: () -> Unit, onO
 private fun CrossRow(cross: Cross, onClick: () -> Unit) {
     SoftCard(corner = 24.dp, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Glyph(Glyphs.Breed, tint = Fresh.Error, size = 22.dp)
+            Glyph(Glyphs.Breed, tint = Fresh.Ink, size = 22.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(cross.name, style = MaterialTheme.typography.titleMedium, color = Fresh.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -274,7 +274,7 @@ private fun ParentPair(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.size(52.dp).clip(CircleShape).background(Color.White),
             ) {
-                Glyph(Glyphs.Breed, tint = Fresh.Error, size = 26.dp)
+                Glyph(Glyphs.Breed, tint = Fresh.Ink, size = 26.dp)
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {
@@ -298,10 +298,10 @@ private fun ParentHalf(entry: DexEntry?, onClick: (() -> Unit)?, shape: RoundedC
         if (entry != null) {
             DexPhoto(entry.photo, Modifier.matchParentSize(), side = 480, emojiSize = 40.sp, peek = true)
         } else if (onClick != null) {
-            Glyph(Glyphs.Add, tint = Fresh.InkSoft, size = 36.dp, description = "Pick a plant")
+            Glyph(Glyphs.Add, tint = Fresh.Ink, size = 36.dp, description = "Pick a plant")
         } else {
             // A parent that has left the collection: only its name is kept.
-            Glyph(Glyphs.Plant, tint = Fresh.InkSoft, size = 40.dp)
+            Glyph(Glyphs.Plant, tint = Fresh.Ink, size = 40.dp)
         }
     }
 }

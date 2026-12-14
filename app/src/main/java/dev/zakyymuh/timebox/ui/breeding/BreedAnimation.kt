@@ -93,7 +93,7 @@ fun BreedAnimation(onDone: () -> Unit) {
         if (spin.value >= 1f) {
             Glyph(
                 Glyphs.Breed,
-                tint = Fresh.Error,
+                tint = Fresh.Ink,
                 size = 88.dp,
                 modifier = Modifier
                     .graphicsLayer {
@@ -114,7 +114,7 @@ fun BreedAnimation(onDone: () -> Unit) {
                     .size(140.dp)
                     .background(SproutBlue, CircleShape),
             ) {
-                Glyph(Glyphs.Seedling, tint = Fresh.GreenDeep, size = 72.dp)
+                Glyph(Glyphs.Seedling, tint = Fresh.Ink, size = 72.dp)
             }
             Text(
                 "A new cross!",
