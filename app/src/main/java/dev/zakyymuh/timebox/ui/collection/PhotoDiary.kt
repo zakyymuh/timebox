@@ -9,6 +9,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +24,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,7 +52,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.zakyymuh.timebox.core.collection.DexPhotos
 import dev.zakyymuh.timebox.core.collection.DexShot
-import dev.zakyymuh.timebox.ui.common.Pill
 import dev.zakyymuh.timebox.ui.common.RoundButton
 import dev.zakyymuh.timebox.ui.common.softFieldColors
 import dev.zakyymuh.timebox.ui.sales.StoryShareButton
@@ -62,10 +65,11 @@ private val PhotoShape = RoundedCornerShape(28.dp)
  * A plant's photos, newest first: swipe through the big photo. Each note sits in a bubble
  * at the top, popping in the first time its photo is shown. Tap a photo to change its
  * note, make it the default picture or delete it; pinch to zoom. The camera adds a photo.
- * The photo whose file is [cover] wears a Default tag. A plant up for sale is [framed] in
+ * Long-press a photo that isn't the [cover] to make it the default. A plant up for sale is [framed] in
  * rose, and [onShare] puts a round share button in the top-right corner; it gets the file of
  * the photo shown (the cover when there are none).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PhotoDiary(
     shots: List<DexShot>,
@@ -75,7 +79,11 @@ fun PhotoDiary(
     cover: String? = null,
     framed: Boolean = false,
     onShare: ((file: String?) -> Unit)? = null,
+    /** Long-press a photo for "Make default"; null when there is nothing to choose. */
+    onMakeDefault: ((DexShot) -> Unit)? = null,
 ) {
+    // The photo whose long-press menu is open.
+    var menuFor by remember { mutableStateOf<Long?>(null) }
     val pager = rememberPagerState { shots.size }
     // Ids whose bubble already popped, so swiping back does not pop it again.
     val popped = remember { mutableSetOf<Long>() }
@@ -98,15 +106,31 @@ fun PhotoDiary(
                     val shot = shots[page]
                     Box(
                         Modifier.fillMaxWidth().aspectRatio(1f).clip(PhotoShape)
-                            .then(if (onEditNote != null) Modifier.clickable { onEditNote(shot) } else Modifier),
+                            .then(
+                                if (onEditNote != null || onMakeDefault != null) {
+                                    Modifier.combinedClickable(
+                                        onClick = { onEditNote?.invoke(shot) },
+                                        onLongClick = if (onMakeDefault != null && shots.size > 1 && shot.file != cover) ({ menuFor = shot.id }) else null,
+                                        onLongClickLabel = "Make default",
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            ),
                     ) {
                         DexPhoto(shot.file, Modifier.matchParentSize().pinchToZoom(), wished = wished, side = 1080, emojiSize = 72.sp, peek = true)
-                        if (shots.size > 1 && shot.file == cover) {
-                            Pill(
-                                "Default",
-                                color = Fresh.Page,
-                                textColor = Fresh.GreenDeep,
-                                modifier = Modifier.align(Alignment.BottomStart).padding(16.dp),
+                        DropdownMenu(
+                            expanded = menuFor == shot.id,
+                            onDismissRequest = { menuFor = null },
+                            containerColor = Fresh.Page,
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Make default") },
+                                leadingIcon = { Glyph(Glyphs.Star, size = 20.dp) },
+                                onClick = {
+                                    menuFor = null
+                                    onMakeDefault?.invoke(shot)
+                                },
                             )
                         }
                         if (shot.note.isNotBlank()) {

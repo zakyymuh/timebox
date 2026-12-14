@@ -353,7 +353,7 @@ fun BreedingDetailScreen(viewModel: BreedingDetailViewModel, onBack: () -> Unit,
                                     d.mother?.photo,
                                     d.father?.photo,
                                     d.cross.name,
-                                    "${d.cross.code} · ${Breeding.date(d.cross.date)}",
+                                    "${d.cross.code}, ${Breeding.date(d.cross.date)}",
                                 )
                             }
                         },

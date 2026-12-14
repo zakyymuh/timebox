@@ -124,10 +124,6 @@ private val sinceFormat = DateTimeFormatter.ofPattern("d MMM yyyy")
 /** "got 3 Mar 2026", telling same-species plants apart; blank when the day isn't known. */
 internal fun gotOn(e: DexEntry): String = e.acquired?.let { "got ${it.format(sinceFormat)}" }.orEmpty()
 
-/** A share card's subtitle: the species when the title is something else (a seedling's cross), else nothing. */
-internal fun shareSubtitle(e: DexEntry): String =
-    e.species.trim().takeIf { it.isNotBlank() && it != e.name.trim() }.orEmpty()
-
 /** The dex: two tabs, a grid of numbered cards. Wishes are grey until you get them. */
 @Composable
 fun CollectionScreen(
@@ -449,7 +445,7 @@ internal fun DexCard(
     }
 }
 
-/** One plant as a post: its photo diary, actions (star, add a photo, share, move), notes as the caption, and its facts. */
+/** One plant as a post: title and ☰ menu, photo diary, the note as its caption and its facts; children, actions and moves under it. */
 @Composable
 fun DexDetailScreen(
     viewModel: DexDetailViewModel,
@@ -513,7 +509,7 @@ fun DexDetailScreen(
             onDismiss = { editing = null },
             onShare = state.entry?.let { e ->
                 {
-                    scope.launch { ShareCard.sharePlant(context, shot.file, e.name, shareSubtitle(e)) }
+                    scope.launch { ShareCard.sharePlant(context, shot.file, e.name, e.species, e.note) }
                 }
             },
             onDelete = {
@@ -667,9 +663,30 @@ fun DexDetailScreen(
             TopBar(title = "", onBack = onBack)
             if (e == null) return@Column
 
-            // The plant as one post: header, photo, actions, caption, then its facts, one per line.
+            val share: () -> Unit = {
+                scope.launch {
+                    if (onShelf) {
+                        ShareCard.sharePlantForSale(context, e.photo, e.name, e.askingPrice, e.species, e.note)
+                    } else {
+                        ShareCard.sharePlant(context, e.photo, e.name, e.species, e.note)
+                    }
+                }
+            }
+            val place = e.location
+            val menu = buildList {
+                if (!e.readOnly && !onShelf) add(PostMenuItem("Edit", Glyphs.Edit, onClick = onEdit))
+                add(PostMenuItem(if (e.starred) "Remove star" else "Star", if (e.starred) Glyphs.Star else Glyphs.StarOutline) { viewModel.setStarred(!e.starred) })
+                if (!e.readOnly) add(PostMenuItem("Add photo", Glyphs.AddPhoto, onClick = pick))
+                add(PostMenuItem("Share", Glyphs.Share, onClick = share))
+                if (e.inCollection && place != null) {
+                    add(PostMenuItem(if (place.other == dev.zakyymuh.timebox.core.location.Location.FARM) "Move to farm" else "Move indoor", place.other.vector) { moving = true })
+                }
+                if (e.inCollection) add(PostMenuItem("Mark as died", Glyphs.Died, danger = true) { dying = true })
+            }
+
+            // The plant as one post: header, photo, the note as its caption, then its facts.
             Column(Modifier.fillMaxWidth().clip(PostShape).background(Fresh.Card)) {
-                PostHeader(e, onEdit = if (!e.readOnly && !onShelf) onEdit else null)
+                PostHeader(e, menu)
                 Box(Modifier.padding(horizontal = 8.dp)) {
                     PhotoDiary(
                         shots ?: emptyList(),
@@ -678,119 +695,105 @@ fun DexDetailScreen(
                         onEditNote = if (e.readOnly) null else { shot -> editing = shot },
                         cover = e.photo,
                         framed = onShelf,
-                        onShare = if (onShelf) {
-                            { file -> scope.launch { ShareCard.sharePlantForSale(context, file, e.name, e.askingPrice, shareSubtitle(e)) } }
-                        } else {
-                            null
-                        },
+                        onMakeDefault = if (e.readOnly) null else { shot -> viewModel.setCover(shot.id) },
                     )
                 }
-                PostActions(
-                    starred = e.starred,
-                    onStar = { viewModel.setStarred(!e.starred) },
-                    onAddPhoto = pick.takeUnless { e.readOnly },
-                    onShare = if (onShelf) {
-                        null
-                    } else {
-                        { scope.launch { ShareCard.sharePlant(context, e.photo, e.name, shareSubtitle(e)) } }
-                    },
-                    onMove = if (e.inCollection && e.location != null) ({ moving = true }) else null,
-                    onDictionary = e.species.takeIf { it.isNotBlank() }?.let { sp -> { onOpenSpecies(Dictionary.keyOf(sp)) } },
-                )
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 18.dp)) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 18.dp)) {
                     if (e.note.isNotBlank()) {
-                        Text(e.note, style = MaterialTheme.typography.bodyLarge, color = Fresh.Ink, modifier = Modifier.padding(bottom = 14.dp))
+                        Text(e.note, style = MaterialTheme.typography.bodyLarge, color = Fresh.Ink, modifier = Modifier.padding(bottom = 12.dp))
                     }
                     PostFacts(
                         e,
                         onPrice = if (onShelf) ({ pricing = true }) else null,
-                        onUndoDied = { viewModel.undoDied() },
                         onSpecies = { onOpenSpecies(Dictionary.keyOf(e.species)) },
                     )
-                    origin?.let { OriginLine(it, onOpenPlant, Modifier.padding(top = 12.dp), died = diedIds) }
+                    origin?.let { OriginLine(it, onOpenPlant, Modifier.padding(top = 8.dp), died = diedIds) }
                     val info = Encyclopedia.matching(e.name) ?: e.species.takeIf { it.isNotBlank() }?.let(Encyclopedia::matching)
                     if (info != null) {
-                        FactLine(Glyphs.Dictionary, "Read about ${info.name}", link = true, onClick = { onOpenEntry(info.id) }, modifier = Modifier.padding(top = 10.dp))
+                        FactLine(Glyphs.Dictionary, "Read about ${info.name}", link = true, onClick = { onOpenEntry(info.id) }, modifier = Modifier.padding(top = 8.dp))
                     }
                 }
             }
 
-            PlantList("Children", children, onOpenPlant, Modifier.padding(top = 24.dp))
+            ChildrenStack(children, onOpenPlant, Modifier.padding(top = 16.dp))
 
-            MovesSection(
-                e.name,
-                moves,
-                onDelete = if (e.readOnly) null else { move -> viewModel.deleteMove(move.id) },
-                modifier = Modifier.padding(top = 4.dp),
-            )
-
-            if (onShelf) {
-                Spacer(Modifier.height(24.dp))
-                Button(
-                    onClick = { selling = true },
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = Fresh.Ink, contentColor = Fresh.Page),
-                    modifier = Modifier.fillMaxWidth().height(56.dp),
-                ) {
-                    Text("Sold", style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(20.dp))
+            val soldOn = e.soldOn
+            val diedOn = e.diedOn
+            when {
+                soldOn != null -> Text(
+                    "Sold on ${soldOn.format(sinceFormat)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Fresh.InkSoft,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+                )
+                diedOn != null -> {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp)) {
+                        Text("Died on ${diedOn.format(sinceFormat)}", style = MaterialTheme.typography.bodyMedium, color = Fresh.InkSoft, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { viewModel.undoDied() }, modifier = Modifier.heightIn(min = 44.dp)) { Text("Undo", color = Fresh.GreenDeep) }
+                    }
+                    if (e.diedNote.isNotBlank()) {
+                        Text(e.diedNote, style = Small, color = Fresh.InkSoft, modifier = Modifier.padding(horizontal = 4.dp))
+                    }
                 }
-                // Quiet on purpose, but still a real button with a full touch target.
-                TextButton(
-                    onClick = { viewModel.setForSale(false, e.askingPrice) },
-                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp).heightIn(min = 44.dp),
-                ) {
-                    Text("Cancel sale", color = Fresh.InkSoft, fontSize = 14.sp)
-                }
-            }
-            if (e.inGrid) {
-                Spacer(Modifier.height(24.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                onShelf -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
-                        onClick = { repotting = true },
+                        onClick = { selling = true },
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Fresh.Ink, contentColor = Fresh.Page),
                         modifier = Modifier.weight(1f).height(56.dp),
                     ) {
-                        Glyph(Glyphs.Plant, tint = Fresh.Page, size = 20.dp)
+                        Glyph(Glyphs.Sold, tint = Fresh.Page, size = 20.dp)
                         Spacer(Modifier.width(8.dp))
+                        Text("Sold", style = MaterialTheme.typography.labelLarge)
+                    }
+                    OutlinedButton(
+                        onClick = { viewModel.setForSale(false, e.askingPrice) },
+                        shape = CircleShape,
+                        border = BorderStroke(1.5.dp, Fresh.Ink),
+                        modifier = Modifier.weight(1f).height(56.dp),
+                    ) {
+                        Glyph(Glyphs.Close, tint = Fresh.Ink, size = 20.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Cancel sale", style = MaterialTheme.typography.labelLarge, color = Fresh.Ink)
+                    }
+                }
+                e.inGrid -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = { repotting = true },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = Fresh.Ink, contentColor = Fresh.Page),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier.weight(1f).height(56.dp),
+                    ) {
+                        Glyph(Glyphs.Plant, tint = Fresh.Page, size = 20.dp)
+                        Spacer(Modifier.width(6.dp))
                         Text("Repot", style = MaterialTheme.typography.labelLarge)
                     }
                     OutlinedButton(
                         onClick = onBreed,
                         shape = CircleShape,
                         border = BorderStroke(1.5.dp, Fresh.Ink),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
                         modifier = Modifier.weight(1f).height(56.dp),
                     ) {
                         Glyph(Glyphs.Breed, tint = Fresh.Ink, size = 20.dp)
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text("Breed", style = MaterialTheme.typography.labelLarge, color = Fresh.Ink)
                     }
-                    // Put it up for sale: a fixed circle beside the two wide buttons.
                     OutlinedButton(
                         onClick = { listing = true },
                         shape = CircleShape,
-                        border = BorderStroke(1.5.dp, Fresh.Green),
-                        contentPadding = PaddingValues(0.dp),
-                        modifier = Modifier.size(56.dp),
+                        border = BorderStroke(1.5.dp, Fresh.Ink),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier.weight(1f).height(56.dp),
                     ) {
-                        Glyph(Glyphs.Sale, tint = Fresh.Ink, description = "Put up for sale")
+                        Glyph(Glyphs.Sale, tint = Fresh.Ink, size = 20.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Sale", style = MaterialTheme.typography.labelLarge, color = Fresh.Ink)
                     }
                 }
-            }
-            if (e.inCollection) {
-                // Quiet, at the very end: a plant that died keeps its page.
-                TextButton(
-                    onClick = { dying = true },
-                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp).heightIn(min = 44.dp),
-                ) {
-                    Glyph(Glyphs.Died, tint = Fresh.Ink, size = 18.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Mark as died", color = Fresh.InkSoft, fontSize = 14.sp)
-                }
-            }
-            if (!e.owned) {
-                Spacer(Modifier.height(24.dp))
-                Button(
+                !e.owned -> Button(
                     onClick = {
                         viewModel.gotIt()
                         Toast.makeText(context, "Welcome home, ${e.name}! 🎉", Toast.LENGTH_SHORT).show()
@@ -802,6 +805,14 @@ fun DexDetailScreen(
                     Text("Got it! 🎉", style = MaterialTheme.typography.labelLarge)
                 }
             }
+
+            MovesSection(
+                e.name,
+                moves,
+                onDelete = if (e.readOnly) null else { move -> viewModel.deleteMove(move.id) },
+                modifier = Modifier.padding(top = 12.dp),
+                titled = false,
+            )
             Spacer(Modifier.height(32.dp))
         }
     }
@@ -809,106 +820,54 @@ fun DexDetailScreen(
 
 private val PostShape = RoundedCornerShape(28.dp)
 
-/** The post's head: the plant's title, where it stands now, and Edit. */
-@Composable
-private fun PostHeader(e: DexEntry, onEdit: (() -> Unit)?) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 12.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text(e.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = Fresh.Ink)
-            val soldOn = e.soldOn
-            val diedOn = e.diedOn
-            Text(
-                when {
-                    soldOn != null -> "Sold"
-                    diedOn != null -> "Died"
-                    e.forSale -> "For sale"
-                    e.owned -> e.location?.label ?: "In your collection"
-                    else -> "On your wishlist"
-                },
-                style = Small,
-                color = Fresh.InkSoft,
-            )
-        }
-        if (onEdit != null) {
-            IconButtonRound(Glyphs.Edit, onClick = onEdit, description = "Edit", container = Fresh.Card, size = 44.dp)
-        }
-    }
-}
+/** One line of the post's ☰ menu; [danger] draws it in red. */
+private class PostMenuItem(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val danger: Boolean = false, val onClick: () -> Unit)
 
-/** Under the photo, like a post's row of actions: star, add a photo, share and move; the dictionary at the end. */
+/** The post's head: the plant's title, a star when it's starred, and ☰ with everything you can do. */
 @Composable
-private fun PostActions(
-    starred: Boolean,
-    onStar: () -> Unit,
-    onAddPhoto: (() -> Unit)?,
-    onShare: (() -> Unit)?,
-    onMove: (() -> Unit)?,
-    onDictionary: (() -> Unit)?,
-) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
-        PostAction(
-            if (starred) Glyphs.Star else Glyphs.StarOutline,
-            if (starred) "Remove star" else "Star",
-            tint = Fresh.Ink,
-            onClick = onStar,
+private fun PostHeader(e: DexEntry, menu: List<PostMenuItem>) {
+    var open by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp)) {
+        Text(
+            e.name,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = Fresh.Ink,
+            modifier = Modifier.weight(1f, fill = false),
         )
-        onAddPhoto?.let { PostAction(Glyphs.AddPhoto, "Add a photo", onClick = it) }
-        onShare?.let { PostAction(Glyphs.Share, "Share", onClick = it) }
-        onMove?.let { PostAction(Glyphs.Move, "Move", onClick = it) }
+        if (e.starred) Glyph(Glyphs.Star, size = 20.dp, description = "Starred", modifier = Modifier.padding(start = 6.dp))
         Spacer(Modifier.weight(1f))
-        onDictionary?.let { PostAction(Glyphs.Dictionary, "Open in the dictionary", onClick = it) }
-    }
-}
-
-@Composable
-private fun PostAction(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, tint: Color = Fresh.Ink, onClick: () -> Unit) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = description, onClick = onClick)
-            .semantics { contentDescription = description },
-    ) {
-        Glyph(icon, tint = tint, size = 26.dp)
+        Box {
+            IconButtonRound(Glyphs.Menu, onClick = { open = true }, description = "More", container = Fresh.Card, size = 44.dp)
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = Fresh.Page) {
+                menu.forEach { item ->
+                    val color = if (item.danger) Fresh.Error else Fresh.Ink
+                    DropdownMenuItem(
+                        text = { Text(item.label, color = color) },
+                        leadingIcon = { Glyph(item.icon, tint = color, size = 20.dp) },
+                        onClick = {
+                            open = false
+                            item.onClick()
+                        },
+                    )
+                }
+            }
+        }
     }
 }
 
 /**
- * The plant's facts, each said once on its own line: since when and where, or sold, died or
- * wished; its price; and its care, which opens the species.
+ * The plant's facts, each said once on its own line: the price seen for a wish or the asking
+ * price on the shelf (tap to change it), and its care, which opens the species.
  */
 @Composable
-private fun PostFacts(e: DexEntry, onPrice: (() -> Unit)?, onUndoDied: () -> Unit, onSpecies: () -> Unit) {
+private fun PostFacts(e: DexEntry, onPrice: (() -> Unit)?, onSpecies: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val soldOn = e.soldOn
-        val diedOn = e.diedOn
-        when {
-            soldOn != null -> FactLine(Glyphs.Sold, "Sold on ${soldOn.format(sinceFormat)}")
-            diedOn != null -> {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    FactLine(Glyphs.Died, "Died on ${diedOn.format(sinceFormat)}", modifier = Modifier.weight(1f))
-                    TextButton(onClick = onUndoDied) { Text("Undo", color = Fresh.GreenDeep) }
-                }
-                if (e.diedNote.isNotBlank()) Text(e.diedNote, style = MaterialTheme.typography.bodyMedium, color = Fresh.InkSoft, modifier = Modifier.padding(start = 30.dp))
-            }
-            e.owned -> {
-                val place = e.location
-                val since = e.acquired?.format(sinceFormat)
-                FactLine(
-                    place?.vector ?: Glyphs.Plant,
-                    when {
-                        place != null && since != null -> "${place.label} since $since"
-                        place != null -> place.label
-                        since != null -> "Yours since $since"
-                        else -> "In your collection"
-                    },
-                )
-            }
-            else -> Dex.price(e.priceLow, e.priceHigh)?.let { FactLine(Glyphs.Sale, "Seen for $it") }
-        }
+        if (!e.owned) Dex.price(e.priceLow, e.priceHigh)?.let { FactLine(Glyphs.Sale, "Seen for $it") }
         if (onPrice != null) {
-            val since = e.forSaleSince?.format(sinceFormat)
             FactLine(
                 Glyphs.Sale,
-                (e.askingPrice?.let { "For sale at ${Money.rupiah(it)}" } ?: "For sale, no price set") + (since?.let { ", since $it" } ?: ""),
+                e.askingPrice?.let { "For sale at ${Money.rupiah(it)}" } ?: "For sale, no price set",
                 link = true,
                 onClick = onPrice,
             )

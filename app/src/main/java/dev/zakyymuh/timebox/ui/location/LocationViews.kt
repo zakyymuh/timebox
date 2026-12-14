@@ -180,34 +180,30 @@ fun LocationRow(location: Location, onMove: (() -> Unit)?, modifier: Modifier = 
 }
 
 /**
- * The move log, newest first. Every line but the registration has a ✕ that takes it back,
- * after asking; [onDelete] null hides them (a sold plant's page is read only).
+ * The move log, newest first, as quiet lines of text. Tapping any line but the registration
+ * takes it back, after asking; [onDelete] null hides them (a sold plant's page is read only).
  */
 @Composable
-fun MovesSection(name: String, moves: List<Move>, onDelete: ((Move) -> Unit)?, modifier: Modifier = Modifier) {
+fun MovesSection(name: String, moves: List<Move>, onDelete: ((Move) -> Unit)?, modifier: Modifier = Modifier, titled: Boolean = true) {
     if (moves.isEmpty()) return
     var deleting by remember { mutableStateOf<Move?>(null) }
     Column(modifier) {
-        SectionTitle("Moves")
+        if (titled) SectionTitle("Moves")
         moves.forEach { move ->
-            SoftCard(corner = 20.dp, modifier = Modifier.padding(bottom = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Glyph(move.location.vector, size = 24.dp, description = move.location.label)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            if (move.registered) "Registered at ${move.location.label}" else "Moved to ${move.location.label}",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Fresh.Ink,
-                        )
-                        Text(move.movedOn.format(moveDate), style = Small, color = Fresh.InkSoft)
-                        if (move.note.isNotBlank()) Text(move.note, style = Small, color = Fresh.InkSoft)
-                    }
-                    if (onDelete != null && Moves.canDelete(move)) {
-                        IconButtonRound(Glyphs.Close, onClick = { deleting = move }, container = Fresh.Page, size = 36.dp, description = "Delete this move")
-                    }
-                }
+            val words = buildString {
+                append(if (move.registered) "Registered at ${move.location.label}" else "Moved to ${move.location.label}")
+                append(", ").append(move.movedOn.format(moveDate))
+                if (move.note.isNotBlank()) append(". ").append(move.note)
             }
+            val deletable = onDelete != null && Moves.canDelete(move)
+            Text(
+                words,
+                style = Small,
+                color = Fresh.InkSoft,
+                modifier = Modifier.fillMaxWidth()
+                    .then(if (deletable) Modifier.clickable(onClickLabel = "Delete this move") { deleting = move } else Modifier)
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+            )
         }
     }
     deleting?.let { move ->

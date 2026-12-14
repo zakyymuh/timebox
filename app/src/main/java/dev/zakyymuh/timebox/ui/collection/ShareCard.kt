@@ -18,11 +18,13 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Build
+import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import dev.zakyymuh.timebox.ServiceLocator
+import dev.zakyymuh.timebox.core.collection.ShareLabel
 import dev.zakyymuh.timebox.core.collection.Story
 import dev.zakyymuh.timebox.core.motor.Money
 import kotlinx.coroutines.CancellationException
@@ -53,24 +55,21 @@ object ShareCard {
     private const val PRINT = 342
     private const val PRINT_REACH = PRINT * 0.48f
 
-    /** One plant: its photo [file] (null draws a pot), its name and its number. */
-    suspend fun sharePlant(context: Context, file: String?, title: String, subtitle: String) =
-        sharePortrait(context, file, title, price = null, subtitle = subtitle)
+    /** One plant: its photo [file] (null draws plain pastel) and its museum label. */
+    suspend fun sharePlant(context: Context, file: String?, name: String, species: String, note: String) =
+        sharePortrait(context, file, name, ShareLabel.of(name, species, note), price = null)
 
-    /**
-     * A plant up for sale: the same story as [sharePlant], with its asking [price] in bold black
-     * between the title and the subtitle (none without a price). No SALE text or mark.
-     */
-    suspend fun sharePlantForSale(context: Context, file: String?, title: String, price: Long?, subtitle: String) =
-        sharePortrait(context, file, title, price, subtitle)
+    /** A plant up for sale: the same story as [sharePlant], with its asking [price] at the end of the label. */
+    suspend fun sharePlantForSale(context: Context, file: String?, name: String, price: Long?, species: String, note: String) =
+        sharePortrait(context, file, name, ShareLabel.of(name, species, note), price)
 
     /** The photo fills a tall portrait box, full width inside the margin, ending [Story.PHOTO_BOTTOM]. */
-    private suspend fun sharePortrait(context: Context, file: String?, title: String, price: Long?, subtitle: String) {
+    private suspend fun sharePortrait(context: Context, file: String?, name: String, label: ShareLabel, price: Long?) {
         val photo = load(context, file)
-        share(context, title) { canvas ->
+        share(context, name) { canvas ->
             val box = RectF(MARGIN, MARGIN, W - MARGIN, Story.PHOTO_BOTTOM)
             drawPhoto(canvas, photo, box)
-            drawWords(canvas, title, subtitle, top = box.bottom + 70f, right = printLeft(box) - 24f, price = price)
+            drawLabel(canvas, label, top = box.bottom + 76f, right = printLeft(box) - 24f, price = price)
             drawPrint(canvas, box)
         }
     }
@@ -91,7 +90,7 @@ object ShareCard {
             val cy = box.centerY()
             canvas.drawCircle(cx, cy, 52f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() })
             canvas.drawText("×", cx, cy + 26f, text(76f, ROSE, bold = true))
-            drawWords(canvas, title, subtitle, top = box.bottom + 70f, right = printLeft(box) - 24f)
+            drawLabel(canvas, ShareLabel(title, italic = false, cultivar = null, curator = subtitle), top = box.bottom + 76f, right = printLeft(box) - 24f)
             drawPrint(canvas, box)
         }
     }
@@ -138,7 +137,7 @@ object ShareCard {
         context.startActivity(Intent.createChooser(send, "Share $title"))
     }
 
-    /** [photo] cropped to fill [box] with rounded corners; plain pastel when there is none. */
+    /** [photo] cropped to fill [box] with rounded corners, square photos too; plain pastel when there is none. */
     private fun drawPhoto(canvas: Canvas, photo: Bitmap?, box: RectF) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         if (photo == null) {
@@ -146,15 +145,8 @@ object ShareCard {
             canvas.drawRoundRect(box, RADIUS, RADIUS, paint)
             return
         }
-        // A square photo was framed as it should be seen: shown whole, on pastel, never cut again.
-        val square = kotlin.math.abs(photo.width - photo.height) <= maxOf(photo.width, photo.height) / 50
-        val target = if (square && kotlin.math.abs(box.width() - box.height()) > 1f) {
-            canvas.drawRoundRect(box, RADIUS, RADIUS, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PASTEL })
-            val side = minOf(box.width(), box.height())
-            RectF(box.centerX() - side / 2, box.centerY() - side / 2, box.centerX() + side / 2, box.centerY() + side / 2)
-        } else {
-            box
-        }
+        // Always cropped to fill the box, so the story has no empty bars.
+        val target = box
         val scale = maxOf(target.width() / photo.width, target.height() / photo.height)
         val matrix = Matrix().apply {
             postScale(scale, scale)
@@ -165,21 +157,41 @@ object ShareCard {
     }
 
     /**
-     * Title and subtitle flush left, cut short before they reach [right]. A [price] goes
-     * between them in bold black.
+     * The museum label, flush left and kept clear of the print at [right]: the title (italic
+     * serif for a binomial), the cultivar, the curator line over up to two lines, and a [price].
      */
-    private fun drawWords(canvas: Canvas, title: String, subtitle: String, top: Float, right: Float, price: Long? = null) {
-        val big = text(58f, INK, bold = true).apply { textAlign = Paint.Align.LEFT }
-        val rose = text(46f, ROSE, bold = true).apply { textAlign = Paint.Align.LEFT }
-        val small = text(36f, INK_SOFT).apply { textAlign = Paint.Align.LEFT }
+    private fun drawLabel(canvas: Canvas, label: ShareLabel, top: Float, right: Float, price: Long? = null) {
         val room = right - MARGIN
-        canvas.drawText(TextUtils.ellipsize(title, big, room, TextUtils.TruncateAt.END).toString(), MARGIN, top, big)
-        var subtitleTop = top + 56f
-        if (price != null) {
-            canvas.drawText(Money.rupiah(price), MARGIN, top + 62f, rose)
-            subtitleTop = top + 118f
+        val title = text(60f, INK).apply {
+            textAlign = Paint.Align.LEFT
+            typeface = if (label.italic) Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC) else Typeface.create(Typeface.SERIF, Typeface.BOLD)
         }
-        canvas.drawText(TextUtils.ellipsize(subtitle, small, room, TextUtils.TruncateAt.END).toString(), MARGIN, subtitleTop, small)
+        var y = top
+        canvas.drawText(TextUtils.ellipsize(label.title, title, room, TextUtils.TruncateAt.END).toString(), MARGIN, y, title)
+        label.cultivar?.let {
+            val cultivar = text(42f, INK).apply { textAlign = Paint.Align.LEFT; typeface = Typeface.create(Typeface.SERIF, Typeface.NORMAL) }
+            y += 56f
+            canvas.drawText(TextUtils.ellipsize(it, cultivar, room, TextUtils.TruncateAt.END).toString(), MARGIN, y, cultivar)
+        }
+        label.curator?.let {
+            val small = text(36f, INK_SOFT).apply { textAlign = Paint.Align.LEFT }
+            val layout = StaticLayout.Builder.obtain(it, 0, it.length, small, room.toInt())
+                .setMaxLines(2)
+                .setEllipsize(TextUtils.TruncateAt.END)
+                .setLineSpacing(6f, 1f)
+                .build()
+            y += 30f
+            canvas.save()
+            canvas.translate(MARGIN, y)
+            layout.draw(canvas)
+            canvas.restore()
+            y += layout.height - 8f
+        }
+        if (price != null) {
+            val bold = text(46f, ROSE, bold = true).apply { textAlign = Paint.Align.LEFT }
+            y += 66f
+            canvas.drawText(Money.rupiah(price), MARGIN, y, bold)
+        }
     }
 
     private fun printCentre(box: RectF) = box.right - 70f to box.bottom + 20f

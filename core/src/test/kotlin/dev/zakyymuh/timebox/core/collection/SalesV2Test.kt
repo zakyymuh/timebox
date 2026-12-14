@@ -51,5 +51,5 @@ class SalesV2Test {
         assertEquals(9 * Story.HEIGHT, 16 * Story.WIDTH)
     }
 
-    @Test fun `the story photo ends about 330px above the bottom`() = assertEquals(1590f, Story.PHOTO_BOTTOM)
+    @Test fun `the story photo ends 400px above the bottom`() = assertEquals(1520f, Story.PHOTO_BOTTOM)
 }
