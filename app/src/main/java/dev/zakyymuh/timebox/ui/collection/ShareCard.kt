@@ -46,7 +46,7 @@ object ShareCard {
 
     private const val INK = 0xFF1F2A22.toInt()
     private const val INK_SOFT = 0xFF6B7A70.toInt()
-    private const val ROSE = 0xFFB8727C.toInt() // dusty rose, the logo's
+    private const val ROSE = 0xFF141413.toInt() // black, the logo's
     private const val PASTEL = 0xFFF7F1EE.toInt() // cream, behind a missing photo
 
     /** The print's side; the leaf tips reach about 0.48 of it from the centre. */
@@ -58,7 +58,7 @@ object ShareCard {
         sharePortrait(context, file, title, price = null, subtitle = subtitle)
 
     /**
-     * A plant up for sale: the same story as [sharePlant], with its asking [price] in bold rose
+     * A plant up for sale: the same story as [sharePlant], with its asking [price] in bold black
      * between the title and the subtitle (none without a price). No SALE text or mark.
      */
     suspend fun sharePlantForSale(context: Context, file: String?, title: String, price: Long?, subtitle: String) =
@@ -166,7 +166,7 @@ object ShareCard {
 
     /**
      * Title and subtitle flush left, cut short before they reach [right]. A [price] goes
-     * between them in bold rose.
+     * between them in bold black.
      */
     private fun drawWords(canvas: Canvas, title: String, subtitle: String, top: Float, right: Float, price: Long? = null) {
         val big = text(58f, INK, bold = true).apply { textAlign = Paint.Align.LEFT }

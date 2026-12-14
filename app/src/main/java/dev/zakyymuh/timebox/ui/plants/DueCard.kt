@@ -244,7 +244,7 @@ internal fun MoistDialog(row: PlantRow, today: LocalDate, onSet: (Int) -> Unit, 
                         .clickable(onClick = onDismiss)
                         .semantics { contentDescription = "Close" },
                 ) {
-                    Glyph(Glyphs.Close, tint = Fresh.InkSoft)
+                    Glyph(Glyphs.Close, tint = Fresh.Ink)
                 }
             }
             Text("Still moist", style = MaterialTheme.typography.headlineSmall, color = Fresh.Ink)

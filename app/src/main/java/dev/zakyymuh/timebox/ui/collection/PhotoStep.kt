@@ -187,7 +187,7 @@ private fun EmptyFrame() {
             .background(Fresh.Pastel)
             .border(3.dp, Fresh.Green.copy(alpha = pulse), RoundedCornerShape(28.dp)),
     ) {
-        Glyph(Glyphs.Camera, tint = Fresh.GreenDeep, size = 64.dp)
+        Glyph(Glyphs.Camera, tint = Fresh.Ink, size = 64.dp)
     }
 }
 

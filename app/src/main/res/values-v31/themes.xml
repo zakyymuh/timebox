@@ -2,7 +2,7 @@
 <resources>
     <!--
       Android 12+ shows this the instant the app is tapped, before any code runs:
-      white page, cream circle, the dusty rose rosette turning once.
+      white page, white circle, the black rosette turning once.
     -->
     <style name="Theme.Timebox" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowSplashScreenBackground">#FFFFFF</item>

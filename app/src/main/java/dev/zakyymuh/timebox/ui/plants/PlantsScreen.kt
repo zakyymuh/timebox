@@ -253,7 +253,7 @@ private fun PickLine(plant: Plant, picked: Boolean, onClick: () -> Unit) {
             LocationIcon(plant.location)
             if (picked) {
                 Spacer(Modifier.width(10.dp))
-                Glyph(Glyphs.Check, tint = Fresh.GreenDeep, description = "Picked")
+                Glyph(Glyphs.Check, tint = Fresh.Ink, description = "Picked")
             }
         }
     }
@@ -437,5 +437,5 @@ private fun PlantLine(row: PlantRow, act: Actions) {
 
 @Composable
 private fun WaterEarly(row: PlantRow, onWater: (Long) -> Unit) {
-    IconButtonRound(Glyphs.Water, onClick = { onWater(row.plant.id) }, container = Fresh.Page, tint = Fresh.GreenDeep, description = "Watered ${row.plant.name} early")
+    IconButtonRound(Glyphs.Water, onClick = { onWater(row.plant.id) }, container = Fresh.Page, tint = Fresh.Ink, description = "Watered ${row.plant.name} early")
 }
