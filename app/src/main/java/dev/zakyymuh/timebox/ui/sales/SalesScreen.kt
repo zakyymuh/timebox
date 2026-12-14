@@ -45,7 +45,6 @@ import androidx.compose.ui.platform.LocalContext
 import dev.zakyymuh.timebox.core.collection.DexEntry
 import dev.zakyymuh.timebox.ui.collection.DexCard
 import dev.zakyymuh.timebox.ui.collection.ShareCard
-import dev.zakyymuh.timebox.ui.collection.shareSubtitle
 import dev.zakyymuh.timebox.ui.common.SoftCard
 import dev.zakyymuh.timebox.ui.common.TopBar
 import dev.zakyymuh.timebox.ui.plants.Choice
@@ -115,7 +114,7 @@ fun SalesScreen(viewModel: SalesViewModel, onBack: (() -> Unit)?, onOpenPlant: (
                                 items(s.forSale, key = { it.id }) { plant ->
                                     ForSaleCard(plant, onOpen = { onOpenPlant(plant.id) }) {
                                         scope.launch {
-                                            ShareCard.sharePlantForSale(context, plant.photo, plant.name, plant.askingPrice, shareSubtitle(plant))
+                                            ShareCard.sharePlantForSale(context, plant.photo, plant.name, plant.askingPrice, plant.species, plant.note)
                                         }
                                     }
                                 }

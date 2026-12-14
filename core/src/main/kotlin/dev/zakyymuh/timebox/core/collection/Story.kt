@@ -8,8 +8,8 @@ object Story {
     const val WIDTH = 1080
     const val HEIGHT = 1920
 
-    /** Room under the photo for the title, price, subtitle and the print. */
-    const val WORDS = 330
+    /** Room under the photo for the label (name, cultivar, curator line, price) and the print. */
+    const val WORDS = 400
 
     const val PHOTO_BOTTOM = (HEIGHT - WORDS).toFloat()
 }

@@ -15,6 +15,9 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Eco
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Favorite
@@ -101,6 +104,9 @@ object Glyphs {
     val Habitat = Icons.Rounded.Landscape
     val Add = Icons.Rounded.Add
     val Help = Icons.AutoMirrored.Rounded.HelpOutline
+    val Menu = Icons.Rounded.Menu
+    val Expand = Icons.Rounded.ExpandMore
+    val Collapse = Icons.Rounded.ExpandLess
 }
 
 /** The place's icon: a house for Indoor, grass for the Farm. */

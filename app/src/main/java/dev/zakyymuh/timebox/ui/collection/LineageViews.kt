@@ -1,6 +1,12 @@
 package dev.zakyymuh.timebox.ui.collection
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.mutableStateOf
+import dev.zakyymuh.timebox.ui.icons.Glyph
+import dev.zakyymuh.timebox.ui.icons.Glyphs
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -91,6 +97,60 @@ fun PlantList(title: String, plants: List<DexEntry>, onOpenPlant: (Long) -> Unit
                             Text(if (p.died) "${p.name} (died)" else p.name, style = MaterialTheme.typography.titleMedium, color = Fresh.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             gotOn(p).takeIf { it.isNotBlank() }?.let { Text(it, style = Label, color = Fresh.InkSoft) }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The children folded into one row: "Children", then up to three small photos overlapping
+ * each other and "+N" for the rest. Tapping it opens the list, plain rows with no card.
+ */
+@Composable
+fun ChildrenStack(plants: List<DexEntry>, onOpenPlant: (Long) -> Unit, modifier: Modifier = Modifier) {
+    if (plants.isEmpty()) return
+    var open by rememberSaveable { mutableStateOf(false) }
+    Column(modifier) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                .clickable(onClickLabel = if (open) "Hide children" else "Show children") { open = !open }
+                .heightIn(min = 48.dp).padding(horizontal = 4.dp),
+        ) {
+            Text("Children", style = MaterialTheme.typography.titleMedium, color = Fresh.Ink)
+            Spacer(Modifier.width(12.dp))
+            Box {
+                plants.take(3).forEachIndexed { i, p ->
+                    DexPhoto(
+                        p.photo,
+                        Modifier.padding(start = (i * 22).dp).size(34.dp)
+                            .border(2.dp, Fresh.Page, CircleShape).clip(CircleShape),
+                        side = 120,
+                        emojiSize = 14.sp,
+                        peek = true,
+                    )
+                }
+            }
+            if (plants.size > 3) {
+                Text("+${plants.size - 3}", style = Small, color = Fresh.InkSoft, modifier = Modifier.padding(start = 8.dp))
+            }
+            Spacer(Modifier.weight(1f))
+            Glyph(if (open) Glyphs.Collapse else Glyphs.Expand, tint = Fresh.Ink)
+        }
+        if (open) {
+            plants.forEach { p ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .clickable { onOpenPlant(p.id) }.padding(horizontal = 4.dp, vertical = 6.dp),
+                ) {
+                    DexPhoto(p.photo, Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)), side = 160, emojiSize = 18.sp, peek = true)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (p.died) "${p.name} (died)" else p.name, style = MaterialTheme.typography.bodyLarge, color = Fresh.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        gotOn(p).takeIf { it.isNotBlank() }?.let { Text(it, style = Small, color = Fresh.InkSoft) }
                     }
                 }
             }
