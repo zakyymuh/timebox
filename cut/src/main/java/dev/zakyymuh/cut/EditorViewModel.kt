@@ -65,6 +65,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     var selected by mutableIntStateOf(-1)
     var positionMs by mutableLongStateOf(0L)
         private set
+    /** The clip the player is on, updated the moment it changes (the preview's framing follows it). */
+    var playingIndex by mutableIntStateOf(0)
+        private set
     var playing by mutableStateOf(false)
         private set
     var adding by mutableStateOf(false)
@@ -133,6 +136,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 val index = player.currentMediaItemIndex
                 if (index in clips.indices) {
                     positionMs = Timeline.startOf(clips, index) + player.currentPosition
+                    playingIndex = index
                 }
                 playing = player.isPlaying
                 // Each clip's own volume. The preview tops out at 100%; the export goes to 200%.
@@ -143,6 +147,13 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                // Switch the framing now, not at the next 50 ms poll, so a cut doesn't jump.
+                val index = player.currentMediaItemIndex
+                playingIndex = index
+                if (index in clips.indices) positionMs = Timeline.startOf(clips, index) + player.currentPosition
+            }
+
             override fun onPlaybackStateChanged(state: Int) {
                 // Played to the end: the next play starts from the top.
                 if (state == Player.STATE_ENDED) {

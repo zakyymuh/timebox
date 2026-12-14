@@ -112,7 +112,7 @@ fun EditorScreen(
                 // The 9:16 preview, framed exactly like the export. It takes all the free height.
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     val boxH = if (maxWidth * 16f / 9f < maxHeight) maxWidth * 16f / 9f else maxHeight
-                    val playing = Timeline.locate(editor.clips, editor.positionMs)?.let { editor.clips[it.index] }
+                    val playing = editor.clips.getOrNull(editor.playingIndex)
                     Box(
                         Modifier
                             .fillMaxHeight()
