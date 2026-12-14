@@ -162,7 +162,12 @@ fun ListeningOverlay(editor: EditorViewModel) {
 @Composable
 fun CaptionEditSheet(editor: EditorViewModel) {
     val lines = editor.captions
-    var active by remember { mutableLongStateOf(Captions.at(lines, editor.positionMs)?.id ?: -1L) }
+    // A line is always open: the one at the playhead, else the next one, else the first.
+    var active by remember {
+        mutableLongStateOf(
+            (Captions.at(lines, editor.positionMs) ?: lines.firstOrNull { it.startMs >= editor.positionMs } ?: lines.firstOrNull())?.id ?: -1L,
+        )
+    }
     // Bumped by split and merge, so the open field reloads its words.
     var rev by remember { mutableIntStateOf(0) }
     // The line being retyped. It reloads when another line opens, or after split or merge.
@@ -171,18 +176,32 @@ fun CaptionEditSheet(editor: EditorViewModel) {
         mutableStateOf(TextFieldValue(text, TextRange(text.length)))
     }
     val listState = rememberLazyListState()
-    LaunchedEffect(Unit) {
-        val i = lines.indexOfFirst { it.id == active }
-        if (i > 0) listState.scrollToItem(i)
+    val activeIndex = lines.indexOfFirst { it.id == active }
+    // Keep the open line in view (also after a split or merge moves it).
+    LaunchedEffect(active, rev) {
+        if (activeIndex >= 0) listState.animateScrollToItem(activeIndex)
     }
     SheetCard {
         SheetHeader("Captions", "${lines.size} lines", editor::closeCaptionSheet)
+        // The line tools stay here, above the list, so the keyboard never hides them.
+        Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SmallChip(Icons.Rounded.ContentCut, "Split here", enabled = activeIndex >= 0) {
+                // Split before the first word that the cursor isn't past.
+                val before = field.text.substring(0, field.selection.start.coerceIn(0, field.text.length))
+                val at = before.split(Regex("\\s+")).count { it.isNotEmpty() }
+                if (editor.splitCaption(active, at)) rev++
+            }
+            SmallChip(Icons.Rounded.VerticalAlignTop, "Merge ↑", enabled = activeIndex > 0) {
+                active = editor.mergeCaptionUp(active)
+                rev++
+            }
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            itemsIndexed(lines, key = { _, c -> c.id }) { i, c ->
+            itemsIndexed(lines, key = { _, c -> c.id }) { _, c ->
                 val on = c.id == active
                 Column(
                     Modifier
@@ -219,22 +238,6 @@ fun CaptionEditSheet(editor: EditorViewModel) {
                                 cursorBrush = SolidColor(Fresh.Green),
                                 modifier = Modifier.weight(1f).focusRequester(focus),
                             )
-                        }
-                    }
-                    if (on) {
-                        Row(Modifier.padding(top = 10.dp, start = 48.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            SmallChip(Icons.Rounded.ContentCut, "Split here") {
-                                // Split before the first word that the cursor isn't past.
-                                val before = field.text.substring(0, field.selection.start.coerceIn(0, field.text.length))
-                                val at = before.split(Regex("\\s+")).count { it.isNotEmpty() }
-                                if (editor.splitCaption(c.id, at)) rev++
-                            }
-                            if (i > 0) {
-                                SmallChip(Icons.Rounded.VerticalAlignTop, "Merge ↑") {
-                                    active = editor.mergeCaptionUp(c.id)
-                                    rev++
-                                }
-                            }
                         }
                     }
                 }
@@ -367,16 +370,17 @@ private fun Segmented(options: List<String>, chosen: Int, modifier: Modifier, on
 }
 
 @Composable
-private fun SmallChip(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun SmallChip(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val ink = if (enabled) INK else Fresh.InkSoft.copy(alpha = 0.5f)
     Row(
         Modifier
             .clip(RoundedCornerShape(18.dp))
-            .background(Fresh.Page)
-            .clickable(onClick = onClick)
+            .background(if (enabled) Fresh.Pastel else Fresh.Page)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = INK, modifier = Modifier.size(14.dp))
-        Text(label, color = INK, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
+        Icon(icon, null, tint = ink, modifier = Modifier.size(14.dp))
+        Text(label, color = ink, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
     }
 }
