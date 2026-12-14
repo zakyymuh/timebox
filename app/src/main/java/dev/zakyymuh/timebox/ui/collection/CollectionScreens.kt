@@ -571,7 +571,7 @@ fun DexDetailScreen(
                     colors = CheckboxDefaults.colors(checkedColor = Fresh.GreenDeep),
                 )
                 Column {
-                    Text("The old pot is empty now", style = MaterialTheme.typography.bodyMedium, color = if (link) Fresh.GreenDeep else Fresh.Ink)
+                    Text("The old pot is empty now", style = MaterialTheme.typography.bodyMedium, color = Fresh.Ink)
                     Text("Removes ${parent.name} and its photos; the new plants keep its name.", style = Small, color = Fresh.InkSoft)
                 }
             }
