@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -74,19 +75,32 @@ private fun CutApp() {
     val shown = if (screen == Screen.Editor && editor.clips.isEmpty() && !editor.adding) Screen.Home else screen
 
     when (shown) {
-        Screen.Home -> HomeScreen(
-            hasEdit = editor.clips.isNotEmpty(),
-            onNew = {
-                editor.clear()
-                pickVideos()
-            },
-            onContinue = { screen = Screen.Editor },
-        )
+        Screen.Home -> {
+            LaunchedEffect(Unit) { editor.refreshDrafts() }
+            HomeScreen(
+                drafts = editor.drafts,
+                thumbs = editor.draftThumbs,
+                onLoadThumb = editor::loadDraftThumb,
+                onNew = {
+                    editor.newDraft()
+                    pickVideos()
+                },
+                onOpen = { d ->
+                    editor.openDraft(d)
+                    screen = Screen.Editor
+                },
+                onRename = editor::renameDraft,
+                onDuplicate = editor::duplicateDraft,
+                onDelete = editor::deleteDraft,
+            )
+        }
         Screen.Editor -> {
-            BackHandler { editor.pause(); screen = Screen.Home }
+            BackHandler {
+                if (editor.editingText) editor.closeTextSheet() else { editor.leave(); screen = Screen.Home }
+            }
             EditorScreen(
                 editor = editor,
-                onBack = { editor.pause(); screen = Screen.Home },
+                onBack = { editor.leave(); screen = Screen.Home },
                 onAddClips = pickVideos,
                 onCaptionTest = { editor.pause(); screen = Screen.CaptionTest },
                 onCrop = { editor.pause(); screen = Screen.Crop },

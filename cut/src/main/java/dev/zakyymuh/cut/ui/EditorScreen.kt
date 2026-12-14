@@ -29,7 +29,9 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.IosShare
@@ -119,12 +121,18 @@ fun EditorScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         FramedVideo(editor.player, playing, playing?.framing ?: dev.zakyymuh.timebox.core.cut.Framing(), boxH, Modifier.fillMaxSize())
-                        if (!editor.playing) {
+                        if (playing != null && playing.id in editor.missing) {
+                            Text("This clip's video was deleted", color = Color.White, modifier = Modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(10.dp))
+                        }
+                        if (!editor.playing && !editor.editingText) {
                             Icon(Icons.Rounded.PlayArrow, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(64.dp))
                         }
+                        TextLayer(editor, Modifier.fillMaxSize())
                     }
                 }
 
+                val editing = editor.editingText && editor.texts.any { it.id == editor.selectedText }
+                if (!editing) {
                 // Small play button and the exact time.
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconCircle(
@@ -155,11 +163,16 @@ fun EditorScreen(
                         onSelect = editor::select,
                         onMove = editor::moveClip,
                         onTrim = editor::trimSelected,
+                        texts = editor.texts,
+                        selectedText = editor.selectedText,
+                        onSelectText = editor::selectText,
+                        onTrimText = editor::trimText,
+                        onMoveText = editor::moveText,
                     )
                     Box(
                         Modifier
-                            .align(Alignment.CenterEnd)
-                            .padding(top = 26.dp, end = 4.dp)
+                            .align(Alignment.TopEnd)
+                            .padding(top = 38.dp, end = 4.dp)
                             .size(36.dp)
                             .shadow(4.dp, RoundedCornerShape(10.dp))
                             .clip(RoundedCornerShape(10.dp))
@@ -168,6 +181,13 @@ fun EditorScreen(
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Rounded.Add, "Add clips", tint = Color(0xFF2A2C31), modifier = Modifier.size(20.dp)) }
                 }
+                }
+            }
+
+            val sheetBox = editor.texts.firstOrNull { it.id == editor.selectedText }
+            if (editor.editingText && sheetBox != null) {
+                TextSheet(editor, sheetBox)
+                return@Column
             }
 
             // Floating navbar.
@@ -182,6 +202,16 @@ fun EditorScreen(
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 6.dp, vertical = 6.dp),
             ) {
+                if (editor.selectedText >= 0) {
+                    NavItem(Icons.AutoMirrored.Rounded.ArrowBack, "Clips", true) { editor.clearTextSelection() }
+                    NavItem(Icons.Rounded.Edit, "Edit", true) { editor.editingText = true }
+                    NavItem(Icons.Rounded.ContentCut, "Split", true) {
+                        if (!editor.splitText()) Toast.makeText(context, "Move the playhead inside the text to split it", Toast.LENGTH_SHORT).show()
+                    }
+                    NavItem(Icons.Rounded.ContentCopy, "Copy", true) { editor.copyText() }
+                    NavItem(Icons.Rounded.Delete, "Delete", true) { editor.deleteText() }
+                    return@Row
+                }
                 NavItem(Icons.Rounded.ContentCut, "Split", has) {
                     if (!editor.splitAtPlayhead()) Toast.makeText(context, "Too close to a cut to split here", Toast.LENGTH_SHORT).show()
                 }
@@ -189,7 +219,7 @@ fun EditorScreen(
                 NavItem(Icons.Rounded.Crop, "Crop", has) { if (editor.target() >= 0) onCrop() }
                 NavItem(Icons.Rounded.Rotate90DegreesCw, "Rotate", has) { if (editor.target() >= 0) onCrop() }
                 NavItem(Icons.AutoMirrored.Rounded.VolumeUp, "Volume", has) { volumeFor = editor.target() }
-                NavItem(Icons.Rounded.TextFields, "Text", false) {}
+                NavItem(Icons.Rounded.TextFields, "Text", has) { editor.pause(); editor.addText() }
                 NavItem(Icons.Rounded.ClosedCaption, "Captions", false) {}
             }
         }

@@ -3,6 +3,7 @@ package dev.zakyymuh.cut
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -14,7 +15,11 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.audio.DefaultGainProvider
 import androidx.media3.common.audio.GainProcessor
+import androidx.media3.common.OverlaySettings
+import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.Crop
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.StaticOverlaySettings
 import androidx.media3.effect.FrameDropEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.ScaleAndRotateTransformation
@@ -31,6 +36,7 @@ import androidx.media3.transformer.VideoEncoderSettings
 import dev.zakyymuh.timebox.core.cut.Clip
 import dev.zakyymuh.timebox.core.cut.ExportSpec
 import dev.zakyymuh.timebox.core.cut.Frame
+import dev.zakyymuh.timebox.core.cut.TextBox
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -52,14 +58,17 @@ class Exporter(private val context: Context) {
     private val output = File(context.cacheDir, "cut-export.mp4")
 
     /** Starts the export. Must be called on the main thread; [onState] is called there too. */
-    fun start(clips: List<Clip>, onState: (ExportState) -> Unit) {
+    fun start(clips: List<Clip>, texts: List<TextBox>, onState: (ExportState) -> Unit) {
         cancel()
         output.delete()
         val fps = ExportSpec.frameRate(clips)
         val items = clips.map { clip -> EditedMediaItem.Builder(clip.mediaItem()).setEffects(effects(clip, fps)).build() }
         // Forced audio track: a silent clip next to one with sound would otherwise fail.
         val sequence = EditedMediaItemSequence.Builder(items).experimentalSetForceAudioTrack(true).build()
+        // Text boxes go on the joined video, so their times are times on the whole timeline.
+        val overlays = texts.mapNotNull { box -> TextRender.bitmap(context, box)?.let { TimedText(box, it) } }
         val composition = Composition.Builder(sequence)
+            .apply { if (overlays.isNotEmpty()) setEffects(Effects(emptyList(), listOf(OverlayEffect(overlays)))) }
             // Phones film HDR by default; uploaded as-is it looks washed out on Instagram.
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
             .build()
@@ -163,6 +172,23 @@ class Exporter(private val context: Context) {
             context.startActivity(Intent.createChooser(send, "Share video"))
         }
     }
+}
+
+/** A text box's bitmap, shown only between its start and end, centred where it was placed. */
+@OptIn(UnstableApi::class)
+private class TimedText(private val box: TextBox, private val bitmap: Bitmap) : BitmapOverlay() {
+    private val shown = settings(1f)
+    private val hidden = settings(0f)
+
+    private fun settings(alpha: Float) = StaticOverlaySettings.Builder()
+        .setBackgroundFrameAnchor(box.x * 2f - 1f, 1f - box.y * 2f)
+        .setAlphaScale(alpha)
+        .build()
+
+    override fun getBitmap(presentationTimeUs: Long): Bitmap = bitmap
+
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings =
+        if (box.showsAt(presentationTimeUs / 1000)) shown else hidden
 }
 
 /** The part of the source this clip plays. Shared by the preview and the export. */
