@@ -127,3 +127,8 @@ Open the mockups in a browser. They are the spec for how each screen looks and b
   - The hidden caption test (long-press CUT) is gone.
   - Captions don't follow when clips are reordered or trimmed afterwards: use Redo.
   - Also in this batch, at the user's request: the default navbar is Crop, Volume, **Split**, Text, Captions, Delete (Rotate was dropped: it lives in the Crop screen), and the items now share the bar's width instead of scrolling. Filmstrip frames are 64 px tall and 16-bit colour (`ClipProbe.STRIP_HEIGHT`), so they look softer and use much less memory.
+- **Smoother preview (after batch 5, at the user's request):**
+  - The phone gets a **release** build (`cut-apk`): debug Compose was a big part of the stutter. It's not shrunk (Moonshine's JNI reads its classes by name), it's signed with the shared debug key, and lint can't block it.
+  - While playing, a `Choreographer` frame callback moves the playhead every frame, and a 100 ms loop does the rest. Only the time text, the timeline's draw pass (`position: () -> Long`) and derived states in the text and caption layers react to it, so the screen doesn't recompose every frame.
+  - Timeline drags use ExoPlayer's scrubbing mode, which ends when the finger lifts. Playback starts after 0.5 s of buffer (1 s after a stall).
+  - Not done: drawing video on a SurfaceView (the TextureView is needed to rotate the preview), keeping the next clip ready ahead of a cut, and low-resolution proxies for 4K.

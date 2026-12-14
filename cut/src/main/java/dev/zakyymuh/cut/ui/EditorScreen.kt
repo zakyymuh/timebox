@@ -146,13 +146,7 @@ fun EditorScreen(
                         iconSize = 16.dp,
                         onClick = editor::togglePlay,
                     )
-                    Text(
-                        "${fine(editor.positionMs)} / ${fine(editor.totalMs)}",
-                        color = Fresh.Ink,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(start = 10.dp).weight(1f),
-                    )
+                    PlayheadTime(editor, Modifier.padding(start = 10.dp).weight(1f))
                     if (editor.adding) Text("Adding…", color = Fresh.InkSoft, fontSize = 12.sp)
                 }
 
@@ -160,7 +154,8 @@ fun EditorScreen(
                 Box(Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
                     ClipTimeline(
                         clips = editor.clips,
-                        positionMs = editor.positionMs,
+                        position = { editor.positionMs },
+                        onScrubEnd = editor::endScrub,
                         selected = editor.selected,
                         frames = editor.frames,
                         onScrubBy = editor::scrubBy,
@@ -266,6 +261,18 @@ fun EditorScreen(
             onClose = editor::closeExport,
         )
     }
+}
+
+/** The playhead time. Its own composable, so the per-frame update redraws only this text. */
+@Composable
+private fun PlayheadTime(editor: EditorViewModel, modifier: Modifier) {
+    Text(
+        "${fine(editor.positionMs)} / ${fine(editor.totalMs)}",
+        color = Fresh.Ink,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = modifier,
+    )
 }
 
 /** A round icon button. */

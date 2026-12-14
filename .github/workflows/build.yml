@@ -33,9 +33,10 @@ jobs:
         if: hashFiles('app/build.gradle.kts') != ''
         run: ./gradlew :app:testDebugUnitTest :habits:testDebugUnitTest :motor:testDebugUnitTest :cut:testDebugUnitTest
 
-      - name: Build the debug APKs
+      # CUT is built as release: its video preview needs the speed (see cut/build.gradle.kts).
+      - name: Build the APKs
         if: hashFiles('app/build.gradle.kts') != ''
-        run: ./gradlew :app:assembleDebug :habits:assembleDebug :motor:assembleDebug :cut:assembleDebug
+        run: ./gradlew :app:assembleDebug :habits:assembleDebug :motor:assembleDebug :cut:assembleRelease
 
       # Every app is signed with the committed app/debug.keystore, so each later build
       # installs over the last one. A different key would force an uninstall, which
@@ -45,7 +46,7 @@ jobs:
         run: |
           signer="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
           for module in app habits motor cut; do
-            "$signer" verify --print-certs "$module"/build/outputs/apk/debug/*.apk | grep 'SHA-256 digest'
+            "$signer" verify --print-certs "$module"/build/outputs/apk/*/*.apk | grep 'SHA-256 digest'
           done | sort -u > digests.txt
           cat digests.txt
           test "$(wc -l < digests.txt)" -eq 1
@@ -78,8 +79,8 @@ jobs:
         if: hashFiles('cut/build.gradle.kts') != ''
         uses: actions/upload-artifact@v4
         with:
-          name: cut-debug-apk
-          path: cut/build/outputs/apk/debug/*.apk
+          name: cut-apk
+          path: cut/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
       # Test reports are the only way to read a failure from here.
