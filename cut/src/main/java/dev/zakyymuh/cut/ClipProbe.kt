@@ -53,14 +53,23 @@ object ClipProbe {
         }
     }
 
-    /** A small frame (160 px tall) at [atMs] of an open [retriever], for the filmstrip. */
-    fun frame(retriever: MediaMetadataRetriever, atMs: Long, height: Int = 160): Bitmap? = try {
+    /** Filmstrip frames are this tall: just enough to tell shots apart. */
+    const val STRIP_HEIGHT = 64
+
+    /**
+     * A small frame at [atMs] of an open [retriever]. Filmstrip frames ([height] at or under
+     * [STRIP_HEIGHT]) are 16-bit colour, half the memory of a normal bitmap.
+     */
+    fun frame(retriever: MediaMetadataRetriever, atMs: Long, height: Int = STRIP_HEIGHT): Bitmap? = try {
         val us = atMs * 1000
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+        if (height <= STRIP_HEIGHT && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val params = MediaMetadataRetriever.BitmapParams().apply { preferredConfig = Bitmap.Config.RGB_565 }
+            retriever.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, height * 2, height, params)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             retriever.getScaledFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, height * 2, height)
         } else {
             retriever.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let {
-                Bitmap.createScaledBitmap(it, (it.width * height / it.height.coerceAtLeast(1)).coerceAtLeast(1), height, true)
+                Bitmap.createScaledBitmap(it, (it.width * height / it.height.coerceAtLeast(1)).coerceAtLeast(1), height, false)
             }
         }
     } catch (e: Exception) {

@@ -126,3 +126,4 @@ Open the mockups in a browser. They are the spec for how each screen looks and b
   - Changing words per line rechunks every line. Edited words are kept, but timeline trims on lines are lost.
   - The hidden caption test (long-press CUT) is gone.
   - Captions don't follow when clips are reordered or trimmed afterwards: use Redo.
+  - Also in this batch, at the user's request: the default navbar is Crop, Rotate, Volume, **Split** (in the middle), Text, Captions, Delete, and the items now share the bar's width instead of scrolling. Filmstrip frames are 64 px tall and 16-bit colour (`ClipProbe.STRIP_HEIGHT`), so they look softer and use much less memory.
