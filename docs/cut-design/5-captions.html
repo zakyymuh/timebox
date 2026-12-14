@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CUT batch 5: auto captions preview</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800;900&family=Bebas+Neue&family=Playfair+Display:ital,wght@1,700&family=Caveat:wght@700&display=swap" rel="stylesheet">
+<style>
+  :root { --page:#E6E7EA; --card:#F4F4F6; --ink:#2A2C31; --soft:#80838B; --accent:#5B8DEF; --sel:#E3ECFD; --cap:#12B76A; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; background:#c9cbd0; font-family:Inter,system-ui,sans-serif; color:var(--ink);
+         display:flex; flex-direction:column; align-items:center; gap:32px; padding:28px; }
+  .row { display:flex; gap:28px; flex-wrap:wrap; justify-content:center; }
+  .cap { text-align:center; font-weight:700; margin-bottom:10px; }
+  .phone { width:390px; height:844px; background:var(--page); border-radius:44px; overflow:hidden; position:relative;
+           box-shadow:0 30px 60px rgba(0,0,0,.25); display:flex; flex-direction:column; padding:18px 16px 0; }
+  .top { display:flex; align-items:center; gap:10px; padding:14px 4px; }
+  .title { flex:1; font-weight:900; font-size:22px; }
+  .ibtn { width:44px; height:44px; border-radius:50%; border:none; background:var(--card); display:grid; place-items:center; color:var(--ink); flex:none; }
+  .ibtn.accent { background:var(--accent); color:white; }
+  .ibtn.sm { width:36px; height:36px; } .ibtn svg { width:22px; height:22px; } .ibtn.sm svg { width:18px; height:18px; }
+  .preview-wrap { flex:1; display:flex; justify-content:center; min-height:0; padding:6px 0 12px; }
+  .preview { height:100%; aspect-ratio:9/16; border-radius:20px; position:relative; overflow:hidden;
+             background:linear-gradient(165deg,#a6c48f,#4b6d42 55%,#1e2b1b); }
+  .capline { position:absolute; left:8%; right:8%; bottom:24%; text-align:center; font-weight:900; font-size:26px; color:white;
+             line-height:1.15; text-shadow:0 2px 6px rgba(0,0,0,.55); text-transform:uppercase; }
+  .capline .hl { color:#FDE047; }
+  .controls { display:flex; align-items:center; gap:10px; padding:0 4px 8px; }
+  .controls .ibtn { width:32px; height:32px; } .controls .ibtn svg { width:16px; height:16px; }
+  .time { flex:1; font-size:13px; font-weight:600; } .time span { color:var(--soft); font-weight:500; }
+  .tl { position:relative; height:132px; overflow:hidden; margin-bottom:12px; }
+  .lane { position:absolute; left:-60px; top:4px; height:52px; display:flex; gap:4px; }
+  .clip { height:52px; border-radius:10px; }
+  .tlane { position:absolute; top:62px; height:26px; left:0; right:0; }
+  .tpill { position:absolute; height:26px; border-radius:7px; background:#EBE4FF; color:#4A2FB8; font-size:11px; font-weight:600; display:flex; align-items:center; padding:0 8px; }
+  .clane { position:absolute; top:94px; height:26px; left:0; right:0; }
+  .cpill { position:absolute; height:26px; border-radius:7px; background:#D1FADF; color:#05603A; font-size:10.5px; font-weight:600;
+           display:flex; align-items:center; padding:0 6px; white-space:nowrap; overflow:hidden; }
+  .cpill.sel { outline:2px solid var(--cap); outline-offset:-2px; background:#A6F4C5; }
+  .playhead { position:absolute; left:50%; top:0; bottom:0; width:2px; background:var(--ink); }
+  .menu { display:flex; gap:2px; margin:auto 4px 22px; padding:8px; background:var(--card); border-radius:22px; box-shadow:0 6px 18px rgba(0,0,0,.10); }
+  .mi { flex:1; display:flex; flex-direction:column; align-items:center; gap:5px; font-size:10.5px; padding:6px 0; }
+  .mi svg { width:22px; height:22px; } .mi.back { flex:0 0 40px; border-right:1px solid #DADCE0; }
+  .sheet { position:relative; margin:0 -16px; flex:none; background:var(--card); border-radius:24px 24px 0 0; padding:14px 16px 26px; max-height:480px; overflow:auto; }
+  .grab { width:40px; height:4px; border-radius:2px; background:#C9CBD0; margin:0 auto 12px; }
+  .sh-top { display:flex; align-items:center; gap:10px; margin-bottom:14px; } .sh-top b { flex:1; font-size:16px; }
+  .sh-top span { color:var(--soft); font-weight:500; font-size:13px; }
+  .item { display:flex; gap:12px; align-items:flex-start; padding:11px 12px; border-radius:14px; background:white; margin-bottom:8px; }
+  .item.now { outline:2px solid var(--accent); outline-offset:-2px; }
+  .item .t { font-size:11.5px; color:var(--soft); font-variant-numeric:tabular-nums; width:44px; padding-top:2px; flex:none; }
+  .item .w { flex:1; font-size:14.5px; font-weight:600; line-height:1.4; }
+  .item .w u { text-decoration:none; background:#FEF0C7; border-radius:4px; padding:0 2px; }
+  .item .w .edit { border-bottom:2px solid var(--accent); }
+  .tools { display:flex; gap:6px; }
+  .chip { padding:7px 12px; border-radius:18px; background:var(--page); font-size:12.5px; font-weight:600; display:inline-flex; align-items:center; gap:6px; }
+  .chip.on { background:var(--sel); color:var(--accent); }
+  .lbl { font-size:11px; color:var(--soft); font-weight:700; margin:0 2px 8px; text-transform:uppercase; letter-spacing:.6px; }
+  .orow { display:flex; gap:8px; align-items:center; margin-bottom:14px; flex-wrap:wrap; }
+  .fc { flex:0 0 40px; height:40px; border-radius:10px; background:white; display:grid; place-items:center; font-size:16px; }
+  .fc.on { outline:2px solid var(--accent); outline-offset:-2px; background:var(--sel); }
+  .dot { width:28px; height:28px; border-radius:50%; border:2px solid rgba(0,0,0,.08); }
+  .dot.on { outline:2.5px solid var(--accent); outline-offset:2px; }
+  .seg { display:flex; background:var(--page); border-radius:12px; padding:3px; flex:1; }
+  .seg div { flex:1; text-align:center; padding:8px 0; border-radius:9px; font-size:13px; font-weight:600; color:var(--soft); }
+  .seg div.on { background:white; color:var(--ink); }
+  .toggle { width:44px; height:26px; border-radius:13px; background:var(--accent); position:relative; flex:none; }
+  .toggle::after { content:""; position:absolute; right:3px; top:3px; width:20px; height:20px; border-radius:50%; background:white; }
+  .swrow { display:flex; align-items:center; justify-content:space-between; background:white; border-radius:14px; padding:12px 14px; margin-bottom:14px; font-weight:600; font-size:14px; }
+  .wl { background:white; border-radius:14px; padding:4px 12px; }
+  .wl div { display:flex; align-items:center; gap:8px; padding:10px 0; border-bottom:1px solid #EEF0F2; font-size:13.5px; }
+  .wl div:last-child { border:none; }
+  .wl s { color:var(--soft); text-decoration:none; flex:1; }
+  .wl b { flex:1.2; }
+  .gen { text-align:center; padding:10px 6px 4px; }
+  .gen .big { width:64px; height:64px; border-radius:20px; background:var(--sel); color:var(--accent); display:grid; place-items:center; margin:0 auto 12px; }
+  .bar { height:8px; border-radius:4px; background:#DADCE0; overflow:hidden; margin:16px 0 8px; }
+  .bar div { width:42%; height:100%; background:var(--accent); }
+  .btn { display:block; text-align:center; background:var(--accent); color:white; font-weight:700; border-radius:16px; padding:14px; margin-top:16px; }
+  .notes { max-width:860px; line-height:1.55; font-size:14px; }
+  .notes h2 { font-size:18px; margin:0 0 10px; } .notes li { margin-bottom:6px; }
+</style>
+</head>
+<body>
+<div class="row">
+
+  <!-- 1: generate -->
+  <div>
+    <div class="cap">1 · Generate captions</div>
+    <div class="phone">
+      <div class="preview-wrap" style="padding-top:30px"><div class="preview"></div></div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <div class="sh-top"><b>Auto captions <span>· English</span></b></div>
+        <div class="gen">
+          <div class="big"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 10.5a2 2 0 100 3M16 10.5a2 2 0 100 3"/></svg></div>
+          <b>Listening to your clips…</b>
+          <div class="bar"><div></div></div>
+          <div style="font-size:12.5px;color:#80838B">0:13 of 0:32 · offline · on this phone</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2: editor with captions -->
+  <div>
+    <div class="cap">2 · Captions on the video and timeline</div>
+    <div class="phone">
+      <div class="top">
+        <button class="ibtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <div class="title">CUT</div>
+        <button class="ibtn accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M5 15v4a1 1 0 001 1h12a1 1 0 001-1v-4"/></svg></button>
+      </div>
+      <div class="preview-wrap"><div class="preview">
+        <div class="capline">This <span class="hl">Gymno</span> is<br>three years old</div>
+      </div></div>
+      <div class="controls">
+        <button class="ibtn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></button>
+        <div class="time">0:04.20 <span>/ 0:32.10</span></div>
+      </div>
+      <div class="tl">
+        <div class="lane">
+          <div class="clip" style="width:300px;background:linear-gradient(90deg,#a6c48f,#6f9461,#a6c48f,#6f9461,#a6c48f)"></div>
+          <div class="clip" style="width:250px;background:linear-gradient(90deg,#c7a27a,#9a7752,#c7a27a)"></div>
+        </div>
+        <div class="tlane"><div class="tpill" style="left:40px;width:150px">RESTOCK FRIDAY</div></div>
+        <div class="clane">
+          <div class="cpill" style="left:-20px;width:84px">Hi everyone</div>
+          <div class="cpill" style="left:68px;width:100px">today I want to</div>
+          <div class="cpill sel" style="left:172px;width:106px">This Gymno is…</div>
+          <div class="cpill" style="left:282px;width:92px">and it just</div>
+          <div class="cpill" style="left:378px;width:80px">flowered</div>
+        </div>
+        <div class="playhead"></div>
+      </div>
+      <div class="menu">
+        <div class="mi back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+        <div class="mi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Edit</div>
+        <div class="mi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>Style</div>
+        <div class="mi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/></svg>Redo</div>
+        <div class="mi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V4h6v3"/></svg>Delete</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row">
+  <!-- 3: caption list -->
+  <div>
+    <div class="cap">3 · Edit: fix words inline</div>
+    <div class="phone">
+      <div class="preview-wrap" style="padding-top:30px"><div class="preview">
+        <div class="capline" style="font-size:22px">This <span class="hl">Gymno</span> is<br>three years old</div>
+      </div></div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <div class="sh-top"><b>Captions <span>· 14 lines</span></b>
+          <button class="ibtn accent sm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+        <div class="item"><div class="t">0:00.4</div><div class="w">Hi everyone</div></div>
+        <div class="item"><div class="t">0:01.6</div><div class="w">today I want to show you</div></div>
+        <div class="item now"><div class="t">0:03.9</div><div class="w"><span class="edit">This Gymno<span style="display:inline-block;width:2px;height:16px;background:#5B8DEF;vertical-align:-2px"></span> is three years old</span></div></div>
+        <div class="tools" style="margin:-2px 0 10px 56px">
+          <span class="chip">Split here</span><span class="chip">Merge ↑</span>
+        </div>
+        <div class="item"><div class="t">0:06.2</div><div class="w">and it just flowered</div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4: style -->
+  <div>
+    <div class="cap">4 · Style (all captions)</div>
+    <div class="phone">
+      <div class="preview-wrap" style="padding-top:30px"><div class="preview">
+        <div class="capline" style="font-size:20px">This <span class="hl">Gymno</span> is<br>three years old</div>
+      </div></div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <div class="sh-top"><b>Caption style</b>
+          <button class="ibtn accent sm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+        <div class="orow">
+          <div class="fc on" style="font-weight:900">Aa</div>
+          <div class="fc" style="font-family:'Bebas Neue';font-size:20px">Aa</div>
+          <div class="fc" style="font-family:'Playfair Display';font-style:italic;font-weight:700">Aa</div>
+          <div class="fc" style="font-family:Caveat;font-size:22px">Aa</div>
+          <div class="fc" style="background:#2A2C31;color:white;font-weight:800">A</div>
+        </div>
+        <div class="lbl">Text · Highlight</div>
+        <div class="orow">
+          <div class="dot on" style="background:#fff"></div><div class="dot" style="background:#111"></div>
+          <span style="width:1px;height:24px;background:#D5D7DB;margin:0 4px"></span>
+          <div class="dot on" style="background:#FDE047"></div><div class="dot" style="background:#5B8DEF"></div>
+          <div class="dot" style="background:#6CC24A"></div><div class="dot" style="background:#FF5A36"></div>
+        </div>
+        <div class="swrow">Highlight the spoken word <span class="toggle"></span></div>
+        <div class="lbl">Position · words per line</div>
+        <div class="orow">
+          <div class="seg"><div>Top</div><div>Middle</div><div class="on">Bottom</div></div>
+          <div class="seg" style="flex:.8"><div>2–3</div><div class="on">3–5</div><div>6+</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="notes">
+  <h2>Batch 5: how auto captions work</h2>
+  <ul>
+    <li><b>Captions</b> in the bottom navbar opens <b>Auto captions</b>. It listens to every clip on the phone with Moonshine (offline) and fills a green <b>captions track</b> under the text track. The first time, it downloads the 164 MB model once.</li>
+    <li><b>On the video:</b> chunks of 3–5 words in the lower third, with the word being spoken highlighted (yellow by default). The highlight can be switched off.</li>
+    <li><b>Captions selected → navbar:</b> Edit, Style, Redo (listen again), Delete.</li>
+    <li><b>Edit list:</b> every line with its start time. Tap a line to jump the video there and retype it, and the word timings spread evenly over the new words. Each line has <b>Split here</b> and <b>Merge ↑</b>. A fix only changes that video, so there's no word list to maintain.</li>
+    <li><b>Timing on the timeline:</b> caption pills have trim handles like text, for nudging when a line shows.</li>
+    <li><b>Style (applies to all captions):</b> font (or a dark box behind the text), text colour, highlight colour, highlight on or off, position (top, middle or bottom) and words per line.</li>
+    <li><b>Export:</b> captions are burned in at 1080×1920, matching the preview.</li>
+  </ul>
+</div>
+</body>
+</html>

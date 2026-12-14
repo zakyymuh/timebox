@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CUT batch 4: text boxes preview</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800;900&family=Bebas+Neue&family=Playfair+Display:ital,wght@1,700&family=Caveat:wght@700&display=swap" rel="stylesheet">
+<style>
+  :root { --page:#E6E7EA; --card:#F4F4F6; --ink:#2A2C31; --soft:#80838B; --accent: #5B8DEF; --sel: #E3ECFD; --txt:#7A5AF8; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; background:#c9cbd0; font-family:Inter,system-ui,sans-serif; color:var(--ink);
+         display:flex; flex-direction:column; align-items:center; gap:32px; padding:28px; }
+  .row { display:flex; gap:32px; flex-wrap:wrap; justify-content:center; }
+  .cap { text-align:center; font-weight:700; margin-bottom:10px; }
+  .phone { width:390px; height:844px; background:var(--page); border-radius:44px; overflow:hidden; position:relative;
+           box-shadow:0 30px 60px rgba(0,0,0,.25); display:flex; flex-direction:column; padding:18px 16px 0; }
+  .top { display:flex; align-items:center; gap:10px; padding:14px 4px; }
+  .title { flex:1; font-weight:900; font-size:22px; }
+  .ibtn { width:44px; height:44px; border-radius:50%; border:none; background:var(--card); display:grid; place-items:center; color:var(--ink); }
+  .ibtn.accent { background:var(--accent); color:white; }
+  .ibtn svg { width:22px; height:22px; }
+  .preview-wrap { flex:1; display:flex; justify-content:center; min-height:0; }
+  .preview { height:100%; aspect-ratio:9/16; border-radius:20px; position:relative; overflow:hidden;
+             background:linear-gradient(165deg,#9cbf86,#4b6d42 55%,#1e2b1b); }
+  .tb { position:absolute; left:50%; transform:translateX(-50%); white-space:nowrap; }
+  .tb.sel { outline:1.5px dashed white; outline-offset:6px; }
+  .x, .rs { position:absolute; width:22px; height:22px; border-radius:50%; background:white; color:var(--ink); display:grid; place-items:center;
+            font-size:12px; font-weight:800; box-shadow:0 1px 4px rgba(0,0,0,.3); }
+  .x { top:-17px; left:-17px; } .rs { bottom:-17px; right:-17px; }
+  .controls { display:flex; align-items:center; gap:10px; padding:12px 4px 8px; }
+  .controls .ibtn { width:32px; height:32px; } .controls .ibtn svg { width:16px; height:16px; }
+  .time { flex:1; font-size:13px; font-weight:600; } .time span { color:var(--soft); font-weight:500; }
+  .tl { position:relative; height:118px; overflow:hidden; margin-bottom:12px; }
+  .lane { position:absolute; left:0; height:56px; display:flex; gap:4px; top:6px; }
+  .clip { height:56px; border-radius:10px; }
+  .tlane { position:absolute; top:70px; height:30px; left:0; right:0; }
+  .tpill { position:absolute; height:30px; border-radius:8px; background:#EBE4FF; color:#4A2FB8; font-size:12px; font-weight:600;
+           display:flex; align-items:center; padding:0 10px; white-space:nowrap; overflow:hidden; }
+  .tpill.sel { background:#DCD2FF; outline:2px solid var(--txt); outline-offset:-2px; padding:0 20px; overflow:visible; }
+  .th { position:absolute; top:0; bottom:0; width:12px; background:var(--txt); display:grid; place-items:center; }
+  .th::after { content:""; width:2px; height:12px; background:white; border-radius:1px; }
+  .th.l { left:-1px; border-radius:8px 0 0 8px; } .th.r { right:-1px; border-radius:0 8px 8px 0; }
+  .playhead { position:absolute; left:50%; top:0; bottom:0; width:2px; background:var(--ink); }
+  .menu { display:flex; gap:2px; margin:auto 4px 22px; padding:8px; background:var(--card); border-radius:22px; box-shadow:0 6px 18px rgba(0,0,0,.10); }
+  .mi { flex:1; display:flex; flex-direction:column; align-items:center; gap:5px; font-size:10.5px; padding:6px 0; border-radius:12px; }
+  .mi svg { width:22px; height:22px; } .mi.back { flex:0 0 44px; border-right:1px solid #DADCE0; border-radius:0; }
+  /* edit mode */
+  .dim { position:absolute; inset:0; background:rgba(20,21,24,.45); }
+  .edit { position:absolute; left:0; right:0; top:180px; text-align:center; color:white; font-weight:800; font-size:30px; }
+  .edit .caret { display:inline-block; width:2px; height:32px; background:white; vertical-align:-5px; margin-left:2px; }
+  .sheet { position:absolute; left:0; right:0; bottom:0; background:var(--card); border-radius:24px 24px 0 0; padding:14px 16px 0; }
+  .sh-top { display:flex; align-items:center; gap:10px; margin-bottom:14px; }
+  .sh-top b { flex:1; }
+  .lbl { font-size:11px; color:var(--soft); font-weight:600; margin:0 2px 8px; text-transform:uppercase; letter-spacing:.6px; }
+  .fonts { display:flex; gap:8px; margin-bottom:16px; }
+  .fc { flex:1; height:52px; border-radius:14px; background:var(--page); display:grid; place-items:center; font-size:20px; }
+  .fc.on { background:var(--sel); outline:2px solid var(--accent); outline-offset:-2px; }
+  .colors { display:flex; gap:10px; margin-bottom:16px; }
+  .dot { width:30px; height:30px; border-radius:50%; border:2px solid rgba(0,0,0,.08); }
+  .dot.on { outline:2.5px solid var(--accent); outline-offset:2px; }
+  .bgs { display:flex; gap:8px; margin-bottom:14px; }
+  .bg { flex:1; height:44px; border-radius:12px; background:var(--page); display:grid; place-items:center; font-weight:800; font-size:15px; }
+  .bg.on { outline:2px solid var(--accent); outline-offset:-2px; }
+  .live { position:absolute; top:22%; left:0; right:0; text-align:center; color:white; font-size:30px; letter-spacing:1px;
+          text-shadow:0 2px 8px rgba(0,0,0,.4); }
+  .sheet { position:relative; margin:0 -16px; flex:none; max-height:460px; overflow:auto; padding-bottom:28px; }
+  .sect { background:var(--page); border-radius:18px; padding:14px; margin-bottom:12px; }
+  .sh2 { font-weight:800; font-size:14px; margin-bottom:10px; }
+  .input { background:white; border-radius:12px; padding:12px 14px; font-size:16px; font-weight:600; border:2px solid var(--accent); min-height:52px; }
+  .caret2 { display:inline-block; width:2px; height:18px; background:var(--accent); vertical-align:-3px; margin-left:2px; }
+  .hint2 { font-size:11.5px; color:var(--soft); margin-top:8px; }
+  .sect .fc, .sect .bg { background:white; }
+  .tabs { display:flex; background:var(--page); border-radius:14px; padding:4px; margin-bottom:14px; }
+  .tab { flex:1; text-align:center; padding:9px 0; border-radius:10px; font-weight:700; font-size:14px; color:var(--soft); }
+  .tab.on { background:white; color:var(--ink); box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  .opts { margin-top:14px; display:flex; flex-direction:column; gap:12px; }
+  .orow { display:flex; gap:8px; align-items:center; overflow-x:auto; }
+  .fc.sm, .bg.sm { flex:0 0 40px; height:40px; border-radius:10px; font-size:16px; }
+  .bg.sm { font-size:14px; }
+  .sep { flex:0 0 1px; height:26px; background:#D5D7DB; margin:0 2px; }
+  .orow .dot { flex:0 0 28px; height:28px; }
+  .kb { height:200px; margin:0 -16px; background:#D1D3D9; display:grid; grid-template-columns:repeat(10,1fr); gap:6px; padding:10px 6px; }
+  .kb i { background:#fff; border-radius:6px; }
+  .notes { max-width:820px; line-height:1.55; font-size:14px; }
+  .notes h2 { font-size:18px; margin:0 0 10px; } .notes li { margin-bottom:6px; }
+</style>
+</head>
+<body>
+<div class="row">
+
+  <!-- 1: text selected in editor -->
+  <div>
+    <div class="cap">1 · A text box selected</div>
+    <div class="phone">
+      <div class="top">
+        <button class="ibtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <div class="title">CUT</div>
+        <button class="ibtn accent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M5 15v4a1 1 0 001 1h12a1 1 0 001-1v-4"/></svg></button>
+      </div>
+      <div class="preview-wrap"><div class="preview">
+        <div class="tb sel" style="top:22%;font-family:'Bebas Neue';font-size:40px;color:white;letter-spacing:1px;text-shadow:0 2px 8px rgba(0,0,0,.4)">
+          RESTOCK FRIDAY<span class="x">✕</span><span class="rs">⤡</span>
+        </div>
+        <div class="tb" style="bottom:20%;font-size:15px;font-weight:700;color:#2A2C31;background:white;border-radius:8px;padding:5px 10px">Gymnocalycium LB2178</div>
+      </div></div>
+      <div class="controls">
+        <button class="ibtn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg></button>
+        <div class="time">0:03.10 <span>/ 0:32.10</span></div>
+      </div>
+      <div class="tl">
+        <div class="lane" style="left:-60px">
+          <div class="clip" style="width:300px;background:linear-gradient(90deg,#9cbf86,#6f9461,#9cbf86,#6f9461,#9cbf86)"></div>
+          <div class="clip" style="width:250px;background:linear-gradient(90deg,#c7a27a,#9a7752,#c7a27a)"></div>
+        </div>
+        <div class="tlane">
+          <div class="tpill sel" style="left:96px;width:190px"><span class="th l"></span>RESTOCK FRIDAY<span class="th r"></span></div>
+          <div class="tpill" style="left:300px;width:160px">Gymnocalycium LB2178</div>
+        </div>
+        <div class="playhead"></div>
+      </div>
+      <div class="menu">
+        <div class="mi back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></div>
+        <div class="mi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>Edit</div>
+        <div class="mi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>Style</div>
+        <div class="mi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.6 7.6L20 18M8.6 16.4L20 6"/></svg>Split</div>
+        <div class="mi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/></svg>Copy</div>
+        <div class="mi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V4h6v3"/></svg>Delete</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2: typing + style -->
+  <div>
+    <div class="cap">2 · Text sheet</div>
+    <div class="phone">
+      <div class="preview-wrap" style="padding:16px 0 14px"><div class="preview"><div class="live" style="font-family:'Bebas Neue'">RESTOCK FRIDAY</div></div></div>
+      <div class="sheet">
+        <div class="sh-top"><b>Text</b>
+          <button class="ibtn accent" style="width:36px;height:36px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
+        </div>
+        <div class="sect">
+                    <div class="input">RESTOCK FRIDAY<span class="caret2"></span></div>
+          <div class="opts">
+            <div class="orow">
+              <div class="fc sm" style="font-weight:800">Aa</div>
+              <div class="fc sm on" style="font-family:'Bebas Neue';font-size:20px">Aa</div>
+              <div class="fc sm" style="font-family:'Playfair Display';font-style:italic;font-weight:700">Aa</div>
+              <div class="fc sm" style="font-family:Caveat;font-size:22px">Aa</div>
+              <span class="sep"></span>
+              <div class="bg sm on">A</div>
+              <div class="bg sm" style="background:#2A2C31;color:white">A</div>
+              <div class="bg sm"><span style="background:#E6E7EA;padding:1px 6px;border-radius:5px">A</span></div>
+            </div>
+            <div class="orow">
+              <div class="dot on" style="background:#fff"></div><div class="dot" style="background:#111"></div>
+              <div class="dot" style="background:#FF5A36"></div><div class="dot" style="background:#FDB022"></div>
+              <div class="dot" style="background:#6CC24A"></div><div class="dot" style="background:#3B82F6"></div>
+              <div class="dot" style="background:#E879F9"></div><div class="dot" style="background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red)"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="notes">
+  <h2>Batch 4: how text boxes work</h2>
+  <ul>
+    <li><b>Add text</b> by tapping <b>Text</b> in the bottom navbar. A new box appears in the middle of the video at the playhead, lasting 3 seconds, and the keyboard opens.</li>
+    <li><b>On the video:</b> drag a box to move it, and pinch to resize it. The ✕ corner deletes it, and the ⤡ corner resizes it with one finger. Tap a box to select it, and double-tap it to type again.</li>
+    <li><b>On the timeline:</b> text gets its own purple <b>text track</b> under the clips. Each box is a pill showing its words. A selected pill has trim handles, like clips, to set when it starts and ends. Long-press a pill and drag it to move it in time.</li>
+    <li><b>Selected text swaps the navbar</b> to text tools: Edit, Style, Split (at the playhead), Copy and Delete. <b>‹</b> goes back to the clip tools.</li>
+    <li><b>The text sheet:</b> the input box for your words is at the top, with the style options right under it. The first row has the 4 fonts, then the background (none, solid or highlight). The second row has the colours. The video above updates live, and the phone keyboard opens when you tap the input.</li>
+    <li><b>Fonts:</b> Inter Bold, Bebas Neue, Playfair italic and Caveat handwriting, all free OFL fonts. 7 colours plus a custom picker.</li>
+    <li><b>Same in the export:</b> position and size are stored as fractions of the 9:16 frame, so the export matches the preview exactly.</li>
+  </ul>
+</div>
+</body>
+</html>

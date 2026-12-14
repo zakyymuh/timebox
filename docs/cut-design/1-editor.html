@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CUT editor: layout preview</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --page: #E6E7EA;      /* calm grey background */
+    --card: #F4F4F6;      /* clip blocks, buttons */
+    --ink: #2A2C31;
+    --soft: #80838B;
+    --accent: #5B8DEF;
+    --sel: #E3ECFD;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; flex-direction: column; gap: 32px; align-items: center; justify-content: center;
+    background: #c9cbd0; font-family: Inter, system-ui, sans-serif; color: var(--ink); padding: 24px;
+  }
+  .phone {
+    width: 390px; height: 844px; background: var(--page); border-radius: 44px; overflow: hidden;
+    box-shadow: 0 30px 60px rgba(0,0,0,.25); display: flex; flex-direction: column; padding: 18px 16px 0;
+  }
+  .top { display: flex; align-items: center; gap: 10px; padding: 14px 4px 14px; }
+  .title { font-weight: 900; font-size: 22px; flex: 1; letter-spacing: .5px; }
+  .ibtn {
+    width: 44px; height: 44px; border-radius: 50%; border: none; background: var(--card);
+    display: grid; place-items: center; color: var(--ink); cursor: pointer;
+  }
+  .ibtn.accent { background: var(--accent); color: white; }
+  .ibtn svg { width: 22px; height: 22px; }
+  .preview-wrap { flex: 1; display: flex; justify-content: center; min-height: 0; padding: 4px 0 0; }
+  .preview {
+    height: 100%; aspect-ratio: 9/16; border-radius: 20px; background:
+      linear-gradient(160deg, #6f8f63 0%, #3e5a3a 55%, #22301f 100%);
+    position: relative; display: grid; place-items: center; color: rgba(255,255,255,.85);
+  }
+  .preview .play { width: 64px; height: 64px; }
+  .controls { display: flex; align-items: center; gap: 10px; padding: 12px 4px 8px; }
+  .controls .ibtn { width: 32px; height: 32px; }
+  .controls .ibtn svg { width: 16px; height: 16px; }
+  .time { flex: 1; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .time span { color: var(--soft); font-weight: 500; }
+  .timeline { position: relative; height: 100px; overflow: hidden; }
+  .ruler { position: absolute; top: 0; left: 0; right: 0; height: 22px; }
+  .ruler i { position: absolute; bottom: 0; width: 1px; background: var(--soft); height: 4px; }
+  .ruler i.m { height: 8px; }
+  .ruler b { position: absolute; top: 0; font-size: 10px; font-weight: 500; color: var(--soft); }
+  .clips { position: absolute; top: 30px; left: 0; height: 60px; display: flex; gap: 4px; }
+  .clip {
+    height: 60px; border-radius: 10px; background: var(--card); position: relative;
+    font-size: 12px; padding: 8px 10px; color: var(--ink);
+  }
+  .fab {
+    position: absolute; right: 4px; top: 42px; width: 36px; height: 36px; border-radius: 10px; border: none;
+    background: white; color: var(--ink); display: grid; place-items: center; z-index: 5; cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0,0,0,.18);
+  }
+  .fab svg { width: 20px; height: 20px; }
+  .clip.strip { padding: 0; overflow: visible; display: flex; }
+  .frames { position: absolute; inset: 0; border-radius: 10px; overflow: hidden; display: flex; }
+  .frames div { flex: 0 0 60px; height: 100%; border-right: 1px solid rgba(0,0,0,.15); }
+  .lab { position: absolute; top: 4px; left: 6px; z-index: 2; font-size: 11px; color: white;
+         background: rgba(0,0,0,.5); border-radius: 4px; padding: 1px 5px; }
+  .handle { z-index: 3; }
+  .clip.sel { background: var(--sel); outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 10px; }
+  .handle {
+    position: absolute; top: 0; bottom: 0; width: 16px; background: var(--accent);
+    display: grid; place-items: center; cursor: ew-resize;
+  }
+  .handle::after { content: ""; width: 3px; height: 20px; border-radius: 2px; background: white; }
+  .handle.l { left: -2px; border-radius: 10px 0 0 10px; }
+  .handle.r { right: -2px; border-radius: 0 10px 10px 0; }
+  .playhead { position: absolute; left: 50%; top: 22px; bottom: 0; width: 2px; background: var(--ink); transform: translateX(-1px); }
+  .playhead::before { content: ""; position: absolute; top: -4px; left: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); }
+  .timeline { margin-bottom: 14px; }
+  .tools { display: flex; justify-content: center; gap: 18px; }
+  .tool { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11px; color: var(--soft); }
+  .tool .ibtn { width: 52px; height: 52px; }
+  .menu {
+    display: flex; gap: 4px; overflow-x: auto; margin: auto 4px 22px; padding: 8px 8px; background: #F4F4F6; border-radius: 22px; box-shadow: 0 6px 18px rgba(0,0,0,.10);
+  }
+  .mi { flex: 0 0 64px; display: flex; flex-direction: column; align-items: center; gap: 6px;
+        font-size: 11px; color: var(--ink); padding: 6px 0; border-radius: 12px; cursor: pointer; }
+  .mi:hover { background: var(--page); }
+  .mi svg { width: 24px; height: 24px; }
+  .mi.soon { color: #B4B6BC; }
+  .notes { max-width: 390px; line-height: 1.55; font-size: 14px; color: #2A2C31; }
+  .notes h2 { font-size: 18px; margin: 0 0 10px; }
+  .notes li { margin-bottom: 6px; }
+</style>
+</head>
+<body>
+
+<div class="phone">
+  <div class="top">
+    <button class="ibtn" title="Back">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <div class="title">CUT</div>
+    <button class="ibtn accent" title="Export">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M5 15v4a1 1 0 001 1h12a1 1 0 001-1v-4"/></svg>
+    </button>
+  </div>
+
+  <div class="preview-wrap">
+    <div class="preview">
+      <svg class="play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="ibtn" title="Play">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>
+    </button>
+    <div class="time">0:07.43 <span>/ 0:32.10</span></div>
+  </div>
+
+  <div class="timeline">
+    <div class="ruler" id="ruler"></div>
+    <div class="clips" style="left:-40px">
+      <div class="clip strip" data-hue="95" style="width:300px"><span class="lab">1 · 0:05.00</span></div>
+      <div class="clip strip sel" data-hue="30" style="width:252px">
+        <div class="handle l"></div>
+        <span class="lab" style="left:22px">2 · 0:04.20</span>
+        <div class="handle r"></div>
+      </div>
+      <div class="clip strip" data-hue="200" style="width:240px"><span class="lab">3 · 0:04.00</span></div>
+    </div>
+    <div class="playhead"></div>
+    <button class="fab" title="Add clips">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+  </div>
+
+  <div class="menu">
+    <div class="mi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.6 7.6L20 18M8.6 16.4L20 6"/></svg>Split</div>
+    <div class="mi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V4h6v3"/></svg>Delete</div>
+    <div class="mi soon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v14a2 2 0 002 2h14"/><path d="M18 22V8a2 2 0 00-2-2H2"/></svg>Crop</div>
+    <div class="mi soon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/></svg>Rotate</div>
+    <div class="mi soon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12"/></svg>Volume</div>
+    <div class="mi soon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>Text</div>
+    <div class="mi soon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 10.5a2 2 0 100 3M16 10.5a2 2 0 100 3"/></svg>Captions</div>
+  </div>
+</div>
+
+<div class="notes">
+  <h2>What changed</h2>
+  <ul>
+    <li><b>Calm grey</b> background (#E6E7EA) with lighter grey cards.</li>
+    <li><b>Bigger preview:</b> it takes all the free height and the side padding is gone.</li>
+    <li><b>Icons instead of text:</b> back, export (soft blue), play.</li>
+    <li><b>Add video:</b> a small floating <b>+</b> button on the right of the clip track (it was in the top bar). New clips are added at the end.</li>
+    <li><b>Gone:</b> − / + zoom (pinch still works), ◀ 1f / 1f ▶, Trim and Move buttons.</li>
+    <li><b>Filmstrip:</b> each clip shows one frame per second of its video (60 px per second at normal zoom). Zoomed out it shows every 2nd or 5th frame, and zoomed in each frame repeats across its second.</li>
+    <li><b>Hint text removed</b> under the timeline.</li>
+    <li><b>Trim like CapCut:</b> the selected clip gets soft blue handles on its left and right edges. Drag a handle to trim that end.</li>
+    <li><b>Bottom menu</b> (CapCut style): Split and Delete work now. Crop, Rotate, Volume, Text and Captions are greyed out until batches 2–5 add them. It scrolls sideways when more tools arrive.</li>
+  </ul>
+</div>
+
+<script>
+  // fake video frames: one tile per second, colour drifting like a real shot
+  document.querySelectorAll('.strip').forEach(c => {
+    const f = document.createElement('div'); f.className = 'frames';
+    const n = Math.ceil(parseInt(c.style.width) / 60), h = +c.dataset.hue;
+    for (let i = 0; i < n; i++) {
+      const t = document.createElement('div'), k = h + i * 6;
+      t.style.background = `linear-gradient(170deg, hsl(${k},35%,62%) 0%, hsl(${k + 10},30%,38%) 60%, hsl(${k + 20},25%,22%) 100%)`;
+      f.appendChild(t);
+    }
+    c.prepend(f);
+  });
+  // ruler ticks: one every 0.25 s at 60 px/s, labels every second
+  const r = document.getElementById('ruler');
+  for (let i = 0; i < 28; i++) {
+    const x = i * 15 - 10, m = i % 4 === 0;
+    const t = document.createElement('i'); t.style.left = x + 'px'; if (m) t.className = 'm'; r.appendChild(t);
+    if (m) { const b = document.createElement('b'); b.style.left = (x + 3) + 'px'; b.textContent = '0:0' + (4 + i / 4); r.appendChild(b); }
+  }
+</script>
+</body>
+</html>

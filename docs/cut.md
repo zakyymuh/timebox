@@ -32,21 +32,75 @@ CUT (`:cut`, `dev.zakyymuh.cut`) is a personal Android video editor for Instagra
   - `setKeyterms(listOf("Gymnocalycium", …))` biases toward plant names (streaming models only).
 - **Moonshine's AAR also pulls in** appcompat, material, okhttp and work-runtime.
 
+## Design (approved 2026-12-14)
+
+Open the mockups in a browser. They are the spec for how each screen looks and behaves, and each one has a "how it works" list under the phones:
+
+- [1-editor.html](cut-design/1-editor.html): the editor
+- [2-crop-rotate-volume.html](cut-design/2-crop-rotate-volume.html): crop, rotate and volume
+- [3-drafts.html](cut-design/3-drafts.html): drafts on Home
+- [4-text.html](cut-design/4-text.html): text boxes
+- [5-captions.html](cut-design/5-captions.html): auto captions
+
+**Look, for every screen:**
+- Calm grey page `#E6E7EA`, cards `#F4F4F6`, ink `#2A2C31`, soft ink `#80838B`.
+- Accent **soft blue `#5B8DEF`**, with `#E3ECFD` for selected items.
+- The text track is purple (`#7A5AF8` / `#EBE4FF`) and the caption track is green (`#12B76A` / `#D1FADF`).
+- Icons, not text, on buttons. The launcher icon's scissors become soft blue.
+
 ## Batches
 
-- [x] **1. Clips + export.** (PR #19; the timeline was reworked after it: see notes) Add clips (photo picker), reorder, trim, split, delete, preview in 9:16 fill, export 1080×1920 H.264 15 Mbps, save to `Movies/CUT`, Share. Hidden caption test (long-press the CUT title): download the Moonshine model, transcribe a clip, show word timings.
-  - Rules in `core/.../cut/`: `Timeline` (lengths, move, trim, split, locate) and `ExportSpec` (size, bitrate, fps rule), plus `Pcm` (downmix and resample to 16 kHz). All unit-tested.
-- [ ] **2. Crop, rotate, volume per clip.** A full-screen crop view with a 9:16 box, 90° buttons, a free angle slider with auto-zoom (math in `:core`), volume 0–200% and mute. Export applies `Crop`, `ScaleAndRotateTransformation` and `GainProcessor`. The preview has to match.
-- [ ] **3. Drafts.** Serialize the edit to JSON in app storage, autosave on every change, draft list on Home. Photo-picker URIs need `takePersistableUriPermission` so a draft can reopen its clips. Show "missing clip" if one was deleted.
-- [ ] **4. Text boxes.** A text track on the timeline: add, edit, move, pinch, start and end, 3–4 fonts, color, background box. Burned in with `OverlayEffect`. Positions are stored as fractions of the frame, in `:core`.
-- [ ] **5. Auto captions.** Generate with Moonshine, split into 3–5 word chunks (in `:core`), highlight the spoken word, edit in a caption list (spread retyped words evenly), merge and split, saved word list plus `setKeyterms`, caption style, burned in.
+- [x] **1. Clips + export.** (PR #19, then PR #20 for the timeline.)
+  - Photo picker, reorder, trim, split, delete, 9:16 fill preview.
+  - Export 1080×1920 H.264 15 Mbps to `Movies/CUT`, with Share.
+  - Hidden caption test: long-press the CUT title.
+  - Rules in `core/.../cut/`: `Timeline`, `ExportSpec`, `Pcm` (unit-tested).
+- [ ] **1b. New look** (see `1-editor.html`).
+  - Grey and blue palette. The top bar is ‹ back · CUT · Export (a blue icon button).
+  - The preview takes all the free height, with no side padding.
+  - A small play button (32 dp) and small time text (13 sp, hundredths).
+  - Timeline:
+    - Remove the − / + zoom buttons, the ◀1f/1f▶ buttons, the Trim and Move buttons, and the hint text. Pinch zoom stays.
+    - **Filmstrip:** one frame per second of each clip, roughly 87×160 px each. Use `MediaMetadataRetriever.getScaledFrameAtTime(us, OPTION_CLOSEST_SYNC, 320, 160)` with one retriever per source, in the background, cached in a state map keyed by `uri@second`. Zoomed out, show every Nth frame (at least 28 dp per tile). Zoomed in, repeat the frame across its second.
+    - **CapCut trim handles:** 16 dp blue bars on both edges of the selected clip. Drag one to trim that end. Show a live preview while dragging, and commit on release through `Timeline.trim`. A touch on a handle must win over scrub, tap and long-press: put that `pointerInput` last and consume.
+    - A small floating white **+** button at the right edge of the clip track adds clips at the end. It replaces "+ Clips" in the top bar.
+  - **Floating bottom navbar:** inset, rounded at 22 dp, with a soft shadow, icon over label. Items: Split, Delete, then Crop, Rotate, Volume, Text and Captions greyed out until their batch.
+- [ ] **2. Crop, rotate, volume per clip** (see `2-crop-rotate-volume.html`).
+  - Crop and Rotate open one full-screen view.
+    - A fixed 9:16 box with a thirds grid. The video is dragged and pinched under it, and can never zoom out past fill.
+    - An angle dial from −45° to +45° in 0.5° steps, snapping at 0°, with auto-zoom so no corners show.
+    - 90° left, 90° right and Reset buttons. ✕ cancels and ✓ keeps.
+  - Volume is a bottom sheet: mute icon, a 0–200% slider with a mark at 100%, and Apply to all clips.
+  - Export applies `Crop`, `ScaleAndRotateTransformation` and `GainProcessor`, and the preview must match. Put the math in `:core`.
+- [ ] **3. Drafts** (see `3-drafts.html`).
+  - Autosave every change, as JSON in app storage.
+  - Home has a coral-free blue "New video" card, then the drafts as an **Instagram-profile grid**: 3 per row, 9:16 tiles, edge to edge with thin gaps, newest first. Each tile shows ▶ length, the name, and badges: amber ! for a missing clip, white ✓ for exported.
+  - Long-press a tile to Rename, Duplicate or Delete (Delete asks first).
+  - The default name is the date and time.
+  - `takePersistableUriPermission` on picked clips. A missing clip shows as a grey block.
+- [ ] **4. Text boxes** (see `4-text.html`).
+  - The Text navbar item adds a 3-second box at the playhead, centered, and opens the text sheet.
+  - **The text sheet** has the input box at the top and the style options right under it (no tabs). Row 1 is the 4 fonts, a divider, then the background (none, solid or highlight). Row 2 is the colours (7 plus a custom picker). The sheet sits at the bottom, and the video fills the space above it at normal size and updates live.
+  - Fonts: Inter Bold, Bebas Neue, Playfair Display italic, Caveat (OFL, bundled).
+  - On the video, drag to move and pinch to resize, with a ✕ corner to delete and a ⤡ corner to resize with one finger.
+  - Purple text track under the clips: pills with trim handles, long-press to move them in time.
+  - When text is selected the navbar shows ‹, Edit, Style, Split, Copy and Delete.
+  - Positions are stored as fractions of the frame, in `:core`, and burned in with `OverlayEffect`.
+- [ ] **5. Auto captions** (see `5-captions.html`).
+  - The Captions navbar item runs Moonshine on all clips, offline, and shows "Listening to your clips…" with progress.
+  - Green caption track. Chunks of 3–5 words in the lower third, with the spoken word highlighted (yellow by default, can be switched off).
+  - When captions are selected the navbar shows ‹, Edit, Style, Redo and Delete.
+  - **Edit:** a list of lines with their start times. Tap a line to seek there and **retype it inline**; the word timings spread evenly over the new words. Each line has Split here and Merge ↑.
+  - **No saved word list and no `setKeyterms`.** The user decided fixes are per video, inline only.
+  - **Style** (all captions): font or a dark box, text colour, highlight colour, highlight on or off, position (top, middle or bottom), and words per line (2–3, 3–5 or 6+).
+  - Captions are burned in at export.
 
 ## Notes for the next batch
 
 - **Batch 1 phone test (2026-12-14):** Moonshine **word timing is OK** on the phone, so there's no need for the sherpa-onnx fallback.
 - **Timeline rework (after batch 1, at the user's request):**
   - Roomier layout (20 dp margins, about 16–20 dp between sections, 48 dp buttons). No thumbnails on the clips.
-  - `ClipTimeline`: the playhead is fixed in the center and the clips slide under it. Drag to scrub, pinch or − / + to zoom (0.2×–8×, 60 dp per second at 1×).
+  - `ClipTimeline`: the playhead is fixed in the center and the clips slide under it. Drag to scrub, pinch to zoom (0.2×–8×, 60 dp per second at 1×). Batch 1b removes the − / + and 1f buttons.
   - Tap a block to select it (it doesn't seek). **Long-press and drag a block to reorder** (no Move buttons).
   - ◀ 1f / 1f ▶ step one frame. "✂ Split here" cuts at the playhead.
   - Batch 4 and 5 text and caption tracks should go into this same Canvas timeline, under the clip row.
