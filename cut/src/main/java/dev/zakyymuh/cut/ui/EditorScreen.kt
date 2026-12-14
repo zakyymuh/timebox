@@ -38,7 +38,6 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Rotate90DegreesCw
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -234,9 +233,8 @@ fun EditorScreen(
                     NavItem(Icons.Rounded.Delete, "Delete", true) { editor.deleteText() }
                     return@Row
                 }
-                // Split sits in the middle, where the thumb is.
+                // Split sits near the middle, where the thumb is. Rotate lives in Crop.
                 NavItem(Icons.Rounded.Crop, "Crop", has) { if (editor.target() >= 0) onCrop() }
-                NavItem(Icons.Rounded.Rotate90DegreesCw, "Rotate", has) { if (editor.target() >= 0) onCrop() }
                 NavItem(Icons.AutoMirrored.Rounded.VolumeUp, "Volume", has) { volumeFor = editor.target() }
                 NavItem(Icons.Rounded.ContentCut, "Split", has) {
                     if (!editor.splitAtPlayhead()) Toast.makeText(context, "Too close to a cut to split here", Toast.LENGTH_SHORT).show()
