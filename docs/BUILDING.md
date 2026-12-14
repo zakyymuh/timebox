@@ -1,12 +1,13 @@
 # Building the apps
 
-This repo builds three Android apps:
+This repo builds four Android apps:
 
 | App | Module | Package | What it does |
 |---|---|---|---|
 | **papacti** | `:app` | `dev.zakyymuh.timebox` | Plant schedule, calendar, encyclopedia, collection and wishlist, soil air-space tests, and the 18:00 watering reminder |
 | **Daily** (Habits) | `:habits` | `dev.zakyymuh.habits` | Today's list, the home-screen widget, and the 06:30 morning reminder |
 | **Motor** | `:motor` | `dev.zakyymuh.motor` | Your vehicles and their service logs, the dates your SIM and STNK run out, and the 09:00 expiry reminder |
+| **CUT** | `:cut` | `dev.zakyymuh.cut` | Video editor for Instagram Stories: join, trim and split clips, export 1080×1920. Plan and progress in [cut.md](cut.md) |
 
 There is no Android SDK on the machine this was written on, and the connection there
 runs at roughly 150 KB/s. So the APKs are built in CI and downloaded, rather than built
@@ -22,6 +23,7 @@ locally* at the bottom.
 | `:app` | papacti, the plant app. | yes |
 | `:habits` | The daily-list app. | yes |
 | `:motor` | The service-log app. | yes |
+| `:cut` | CUT, the video editor. | yes |
 
 `settings.gradle.kts` includes the Android modules only when it finds an SDK
 (`ANDROID_HOME`, `ANDROID_SDK_ROOT`, or a `local.properties`). Without one it builds
@@ -43,6 +45,7 @@ So on a machine with no SDK you can still run the part that matters most:
    - **plants-debug-apk**: papacti
    - **habits-debug-apk**: Daily
    - **motor-debug-apk**: Motor
+   - **cut-debug-apk**: CUT
 4. Unzip them and move the `.apk` files to your phone however you like (USB, Drive, or anything else).
 5. On the phone, tap each APK and allow installing from that source when asked.
 
