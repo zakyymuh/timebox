@@ -41,6 +41,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -86,10 +87,16 @@ fun CaptionLayer(editor: EditorViewModel, modifier: Modifier = Modifier) {
         val wPx = with(density) { maxWidth.toPx() }
         val hPx = with(density) { maxHeight.toPx() }
         val k = wPx / ExportSpec.WIDTH
-        val ms = editor.positionMs
-        val line = Captions.at(editor.captions, ms) ?: return@BoxWithConstraints
+        // Derived, so playback only recomposes this when the line or the spoken word changes.
+        val now by remember(editor) {
+            derivedStateOf {
+                val ms = editor.positionMs
+                Captions.at(editor.captions, ms)?.let { it to it.spokenAt(ms) }
+            }
+        }
+        val (line, spoken) = now ?: return@BoxWithConstraints
         val style = editor.captionStyle
-        val bmp = CaptionRender.bitmap(context, line, line.spokenAt(ms), style) ?: return@BoxWithConstraints
+        val bmp = CaptionRender.bitmap(context, line, spoken, style) ?: return@BoxWithConstraints
         val image = remember(bmp) { bmp.asImageBitmap() }
         val bw = bmp.width * k
         val bh = bmp.height * k

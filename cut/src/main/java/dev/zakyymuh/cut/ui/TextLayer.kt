@@ -34,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -77,7 +78,10 @@ fun TextLayer(editor: EditorViewModel, modifier: Modifier = Modifier) {
         val wPx = with(density) { maxWidth.toPx() }
         val hPx = with(density) { maxHeight.toPx() }
         val k = wPx / ExportSpec.WIDTH
-        val showing = editor.texts.filter { it.showsAt(editor.positionMs) || it.id == editor.selectedText && editor.editingText }
+        // Derived, so playback only recomposes this when a box appears or goes.
+        val showing by remember(editor) {
+            derivedStateOf { editor.texts.filter { it.showsAt(editor.positionMs) || it.id == editor.selectedText && editor.editingText } }
+        }
         showing.forEach { box ->
             val bmp = TextRender.bitmap(context, box) ?: return@forEach
             val image = remember(bmp) { bmp.asImageBitmap() }

@@ -45,7 +45,7 @@ So on a machine with no SDK you can still run the part that matters most:
    - **plants-debug-apk**: papacti
    - **habits-debug-apk**: Daily
    - **motor-debug-apk**: Motor
-   - **cut-debug-apk**: CUT
+   - **cut-apk**: CUT (a release build, signed with the same debug key, for a smooth preview)
 4. Unzip them and move the `.apk` files to your phone however you like (USB, Drive, or anything else).
 5. On the phone, tap each APK and allow installing from that source when asked.
 

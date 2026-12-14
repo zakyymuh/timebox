@@ -40,9 +40,18 @@ android {
         debug {
             signingConfig = signingConfigs.getByName("debug")
         }
+        // The phone gets the release build: debug Compose runs far slower, and the preview
+        // stutters with it. Same key, so it installs over a debug build and keeps the drafts.
+        // No shrinking: Moonshine's native code reads its Java classes by name.
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
         }
+    }
+
+    // Lint stays a separate concern; it must not block the phone build.
+    lint {
+        checkReleaseBuilds = false
     }
 
     buildFeatures {

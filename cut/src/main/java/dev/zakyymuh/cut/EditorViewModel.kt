@@ -16,6 +16,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
+import android.view.Choreographer
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import dev.zakyymuh.cut.ui.frameKey
 import dev.zakyymuh.timebox.core.cut.Caption
@@ -57,7 +61,31 @@ enum class CaptionSheet { None, Edit, Style }
  * Every list change goes through [Timeline], then reloads the preview at the same spot.
  */
 class EditorViewModel(app: Application) : AndroidViewModel(app) {
-    val player: ExoPlayer = ExoPlayer.Builder(app).build()
+    val player: ExoPlayer = ExoPlayer.Builder(app)
+        // Start playing after half a second of buffer instead of 2.5 s, so play after a seek
+        // or a cut starts sooner.
+        .setLoadControl(
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                    DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                    500,
+                    1_000,
+                )
+                .build(),
+        )
+        .build()
+
+    /** While playing, the playhead moves every screen frame (not in 50 ms steps). */
+    private val choreographer = Choreographer.getInstance()
+    private var ticking = false
+    private val frameTick = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            readPosition()
+            if (player.isPlaying) choreographer.postFrameCallback(this) else ticking = false
+        }
+    }
+    private var scrubbing = false
     private val exporter = Exporter(app)
 
     var clips by mutableStateOf<List<Clip>>(emptyList())
@@ -130,20 +158,15 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                     saveNow()
                 }
         }
-        // The playhead. Polling is simplest: ExoPlayer has no position callback.
+        // Slow housekeeping: the playhead while paused, and export progress. While playing,
+        // frameTick moves the playhead every frame.
         viewModelScope.launch {
             while (isActive) {
-                val index = player.currentMediaItemIndex
-                if (index in clips.indices) {
-                    positionMs = Timeline.startOf(clips, index) + player.currentPosition
-                    playingIndex = index
-                }
+                if (!ticking) readPosition()
                 playing = player.isPlaying
-                // Each clip's own volume. The preview tops out at 100%; the export goes to 200%.
-                clips.getOrNull(index)?.let { c -> player.volume = if (c.muted) 0f else c.volume.coerceAtMost(1f) }
                 val e = export
                 if (e is ExportState.Running) exporter.percent()?.let { if (it != e.percent) export = ExportState.Running(it) }
-                delay(50)
+                delay(100)
             }
         }
         player.addListener(object : Player.Listener {
@@ -152,6 +175,14 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 val index = player.currentMediaItemIndex
                 playingIndex = index
                 if (index in clips.indices) positionMs = Timeline.startOf(clips, index) + player.currentPosition
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying
+                if (isPlaying && !ticking) {
+                    ticking = true
+                    choreographer.postFrameCallback(frameTick)
+                }
             }
 
             override fun onPlaybackStateChanged(state: Int) {
@@ -203,7 +234,20 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         frames.clear()
     }
 
+    /** Where the player is, on the timeline; and that clip's own volume. */
+    private fun readPosition() {
+        val index = player.currentMediaItemIndex
+        if (index !in clips.indices) return
+        positionMs = Timeline.startOf(clips, index) + player.currentPosition
+        playingIndex = index
+        // The preview tops out at 100%; the export goes to 200%.
+        val c = clips[index]
+        val volume = if (c.muted) 0f else c.volume.coerceAtMost(1f)
+        if (player.volume != volume) player.volume = volume
+    }
+
     fun togglePlay() {
+        endScrub()
         if (player.isPlaying) player.pause() else player.play()
     }
 
@@ -308,17 +352,34 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         clips = clips.map { it.copy(volume = c.volume, muted = c.muted) }
     }
 
-    /** Scrubbing the timeline: pauses and moves the playhead by [deltaMs]. */
+    /**
+     * Scrubbing the timeline: pauses and moves the playhead by [deltaMs]. The player runs in
+     * its scrubbing mode (made for many quick seeks) until [endScrub].
+     */
+    @OptIn(UnstableApi::class)
     fun scrubBy(deltaMs: Long) {
+        if (!scrubbing) {
+            scrubbing = true
+            player.setScrubbingModeEnabled(true)
+        }
         player.pause()
         seekTo((positionMs + deltaMs).coerceIn(0, totalMs))
+    }
+
+    /** The finger left the timeline. */
+    @OptIn(UnstableApi::class)
+    fun endScrub() {
+        if (!scrubbing) return
+        scrubbing = false
+        player.setScrubbingModeEnabled(false)
     }
 
     /** One frame back (-1) or forward (+1), at the frame rate of the clip under the playhead. */
     fun stepFrame(direction: Int) {
         val clip = Timeline.locate(clips, positionMs)?.let { clips[it.index] } ?: return
         val frameMs = (1000f / clip.frameRate.coerceAtLeast(1f)).toLong().coerceAtLeast(1)
-        scrubBy(direction * frameMs)
+        player.pause()
+        seekTo((positionMs + direction * frameMs).coerceIn(0, totalMs))
     }
 
     /** Long-press drag on the timeline: clip [from] goes to position [to]. */
@@ -661,6 +722,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        choreographer.removeFrameCallback(frameTick)
         exporter.cancel()
         player.release()
     }

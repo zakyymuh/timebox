@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.text.TextStyle
@@ -81,13 +82,15 @@ fun frameKey(uri: String, second: Long) = "$uri@$second"
 @Composable
 fun ClipTimeline(
     clips: List<Clip>,
-    positionMs: Long,
+    /** Read only while drawing and in gestures, so playback repaints the timeline without recomposing it. */
+    position: () -> Long,
     selected: Int,
     frames: Map<String, ImageBitmap>,
     onScrubBy: (Long) -> Unit,
     onSelect: (Int) -> Unit,
     onMove: (from: Int, to: Int) -> Unit,
     onTrim: (startMs: Long, endMs: Long) -> Unit,
+    onScrubEnd: () -> Unit = {},
     modifier: Modifier = Modifier,
     texts: List<TextBox> = emptyList(),
     selectedText: Long = -1,
@@ -107,7 +110,7 @@ fun ClipTimeline(
     var dragX by remember { mutableFloatStateOf(0f) }
     var trimEdge by remember { mutableIntStateOf(-1) }
     var trimDelta by remember { mutableLongStateOf(0L) }
-    val pos by rememberUpdatedState(positionMs)
+    val positionNow by rememberUpdatedState(position)
     val list by rememberUpdatedState(clips)
     val chosen by rememberUpdatedState(selected)
     val textList by rememberUpdatedState(texts)
@@ -139,6 +142,16 @@ fun ClipTimeline(
             .fillMaxWidth()
             .height(92.dp + LANE_STEP * ((if (texts.isEmpty()) 0 else 1) + (if (captions.isEmpty()) 0 else 1)))
             .clipToBounds()
+            // Watches (never consumes) every touch, to say when a scrub ends.
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                    } while (event.changes.any { it.pressed })
+                    onScrubEnd()
+                }
+            }
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoomBy, _ ->
                     val z = (zoomRef[0] * zoomBy).coerceIn(MIN_ZOOM, MAX_ZOOM)
@@ -153,7 +166,7 @@ fun ClipTimeline(
             .pointerInput(Unit) {
                 detectTapGestures { at ->
                     val pxPerMs = SECOND.toPx() * zoomRef[0] / 1000f
-                    val ms = pos + ((at.x - size.width / 2f) / pxPerMs).roundToLong()
+                    val ms = positionNow() + ((at.x - size.width / 2f) / pxPerMs).roundToLong()
                     when (laneAt(at.y, this)) {
                         Lane.Captions -> onSelectCaption(capList.firstOrNull { it.showsAt(ms) }?.id ?: -1L)
                         Lane.Texts -> textList.lastOrNull { it.showsAt(ms) }?.let { onSelectText(it.id) }
@@ -164,7 +177,7 @@ fun ClipTimeline(
             .pointerInput(Unit) {
                 fun indexAt(x: Float): Int? {
                     val pxPerMs = SECOND.toPx() * zoomRef[0] / 1000f
-                    val ms = pos + ((x - size.width / 2f) / pxPerMs).roundToLong()
+                    val ms = positionNow() + ((x - size.width / 2f) / pxPerMs).roundToLong()
                     return Timeline.locate(list, ms.coerceIn(0, Timeline.totalMs(list)))?.index
                 }
                 var startX = 0f
@@ -177,7 +190,7 @@ fun ClipTimeline(
                             // Caption lines keep their order; long-press does nothing there.
                         } else if (lane == Lane.Texts) {
                             val pxPerMs = SECOND.toPx() * zoomRef[0] / 1000f
-                            val ms = pos + ((at.x - size.width / 2f) / pxPerMs).roundToLong()
+                            val ms = positionNow() + ((at.x - size.width / 2f) / pxPerMs).roundToLong()
                             draggingText = textList.lastOrNull { it.showsAt(ms) }?.id ?: -1L
                             if (draggingText >= 0) onSelectText(draggingText)
                         } else {
@@ -220,7 +233,7 @@ fun ClipTimeline(
                         val i = capList.indexOfFirst { it.id == chosenCap }
                         val c = capList.getOrNull(i) ?: return@awaitEachGesture
                         val pxPerMs = SECOND.toPx() * zoomRef[0] / 1000f
-                        val left = size.width / 2f + (c.startMs - pos) * pxPerMs
+                        val left = size.width / 2f + (c.startMs - positionNow()) * pxPerMs
                         val right = left + (c.endMs - c.startMs) * pxPerMs
                         val reach = 12.dp.toPx() + 8.dp.toPx()
                         val edge = when {
@@ -249,7 +262,7 @@ fun ClipTimeline(
                     if (lane == Lane.Texts) {
                         val t = textList.firstOrNull { it.id == chosenText } ?: return@awaitEachGesture
                         val pxPerMs = SECOND.toPx() * zoomRef[0] / 1000f
-                        val left = size.width / 2f + (t.startMs - pos) * pxPerMs
+                        val left = size.width / 2f + (t.startMs - positionNow()) * pxPerMs
                         val right = left + t.lengthMs * pxPerMs
                         val reach = 12.dp.toPx() + 8.dp.toPx()
                         val edge = when {
@@ -278,7 +291,7 @@ fun ClipTimeline(
                     val index = chosen
                     val clip = list.getOrNull(index) ?: return@awaitEachGesture
                     val pxPerMs = SECOND.toPx() * zoomRef[0] / 1000f
-                    val left = size.width / 2f + (Timeline.startOf(list, index) - pos) * pxPerMs
+                    val left = size.width / 2f + (Timeline.startOf(list, index) - positionNow()) * pxPerMs
                     val right = left + clip.lengthMs * pxPerMs
                     val reach = HANDLE.toPx() + 8.dp.toPx()
                     val edge = when {
@@ -305,6 +318,7 @@ fun ClipTimeline(
                 }
             },
     ) {
+        val positionMs = position()
         val pxPerMs = SECOND.toPx() * zoom / 1000f
         val center = size.width / 2f
         val total = Timeline.totalMs(clips)
