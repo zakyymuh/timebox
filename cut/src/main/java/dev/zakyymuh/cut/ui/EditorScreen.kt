@@ -1,12 +1,13 @@
 package dev.zakyymuh.cut.ui
 
 import android.widget.Toast
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,166 +15,195 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.Crop
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Rotate90DegreesCw
+import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.media3.ui.compose.ContentFrame
 import dev.zakyymuh.cut.EditorViewModel
 import dev.zakyymuh.cut.ExportState
 import dev.zakyymuh.cut.Exporter
-import dev.zakyymuh.timebox.core.cut.Clip
-import dev.zakyymuh.timebox.ui.common.RoundButton
+import dev.zakyymuh.timebox.core.cut.Timeline
 import dev.zakyymuh.timebox.ui.theme.Fresh
 
-/** The one editing screen: preview on top, the clip timeline, then tools for the selected clip. */
+/** The editor: top bar, the 9:16 preview, play and time, the filmstrip timeline, a floating navbar. */
 @Composable
 fun EditorScreen(
     editor: EditorViewModel,
     onBack: () -> Unit,
     onAddClips: () -> Unit,
     onCaptionTest: () -> Unit,
+    onCrop: () -> Unit,
 ) {
     val context = LocalContext.current
-    var trimming by remember { mutableStateOf(false) }
-    var zoom by remember { mutableFloatStateOf(1f) }
+    var volumeFor by remember { mutableStateOf(-1) }
 
     Box(Modifier.fillMaxSize().background(Fresh.Page)) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
-            // Top bar. Long-press the title for the hidden caption test.
-            Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                RoundButton(glyph = "‹", onClick = onBack, description = "Back")
-                Text(
-                    "CUT",
-                    color = Fresh.Ink,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 22.sp,
-                    modifier = Modifier
-                        .padding(start = 16.dp)
-                        .pointerInput(Unit) { detectTapGestures(onLongPress = { onCaptionTest() }) },
-                )
-                Spacer(Modifier.weight(1f))
-                OutlinedButton(onClick = onAddClips, border = BorderStroke(1.dp, Fresh.InkSoft)) {
-                    Text("+ Clips", color = Fresh.Ink)
+        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+                // Top bar. Long-press the title for the hidden caption test.
+                Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconCircle(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onBack)
+                    Text(
+                        "CUT",
+                        color = Fresh.Ink,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 22.sp,
+                        modifier = Modifier
+                            .padding(start = 14.dp)
+                            .weight(1f)
+                            .pointerInput(Unit) { detectTapGestures(onLongPress = { onCaptionTest() }) },
+                    )
+                    IconCircle(
+                        Icons.Rounded.IosShare,
+                        "Export",
+                        accent = true,
+                        enabled = editor.clips.isNotEmpty(),
+                        onClick = editor::startExport,
+                    )
                 }
-                Spacer(Modifier.width(10.dp))
-                Button(
-                    onClick = editor::startExport,
-                    enabled = editor.clips.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Fresh.Green, contentColor = Color.White),
-                ) { Text("Export", fontWeight = FontWeight.Bold) }
-            }
 
-            // 9:16 preview, filled like the export.
-            Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier
-                        .fillMaxHeight()
-                        .aspectRatio(9f / 16f)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color.Black)
-                        .clickable { editor.togglePlay() },
-                ) {
-                    ContentFrame(editor.player, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    if (!editor.playing) {
-                        Text("▶", color = Color.White.copy(alpha = 0.85f), fontSize = 44.sp, modifier = Modifier.align(Alignment.Center))
+                // The 9:16 preview, framed exactly like the export. It takes all the free height.
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    val boxH = if (maxWidth * 16f / 9f < maxHeight) maxWidth * 16f / 9f else maxHeight
+                    val playing = Timeline.locate(editor.clips, editor.positionMs)?.let { editor.clips[it.index] }
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .aspectRatio(9f / 16f)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color.Black)
+                            .clickable { editor.togglePlay() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        FramedVideo(editor.player, playing, playing?.framing ?: dev.zakyymuh.timebox.core.cut.Framing(), boxH, Modifier.fillMaxSize())
+                        if (!editor.playing) {
+                            Icon(Icons.Rounded.PlayArrow, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(64.dp))
+                        }
                     }
                 }
+
+                // Small play button and the exact time.
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconCircle(
+                        if (editor.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        "Play",
+                        size = 32.dp,
+                        iconSize = 16.dp,
+                        onClick = editor::togglePlay,
+                    )
+                    Text(
+                        "${fine(editor.positionMs)} / ${fine(editor.totalMs)}",
+                        color = Fresh.Ink,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 10.dp).weight(1f),
+                    )
+                    if (editor.adding) Text("Adding…", color = Fresh.InkSoft, fontSize = 12.sp)
+                }
+
+                // The timeline, with a small floating + on its right to add clips at the end.
+                Box(Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
+                    ClipTimeline(
+                        clips = editor.clips,
+                        positionMs = editor.positionMs,
+                        selected = editor.selected,
+                        frames = editor.frames,
+                        onScrubBy = editor::scrubBy,
+                        onSelect = editor::select,
+                        onMove = editor::moveClip,
+                        onTrim = editor::trimSelected,
+                    )
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(top = 26.dp, end = 4.dp)
+                            .size(36.dp)
+                            .shadow(4.dp, RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White)
+                            .clickable(onClick = onAddClips),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Rounded.Add, "Add clips", tint = Color(0xFF2A2C31), modifier = Modifier.size(20.dp)) }
+                }
             }
 
-            // Play and the exact time.
-            Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                RoundButton(glyph = if (editor.playing) "❚❚" else "▶", onClick = editor::togglePlay, size = 44.dp, description = "Play")
-                Text(
-                    "${fine(editor.positionMs)} / ${fine(editor.totalMs)}",
-                    color = Fresh.Ink,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 14.dp).weight(1f),
-                )
-                if (editor.adding) Text("Adding…", color = Fresh.InkSoft, modifier = Modifier.padding(end = 10.dp))
-                RoundButton(glyph = "−", onClick = { zoom = (zoom / 2f).coerceAtLeast(MIN_ZOOM) }, size = 40.dp, description = "Zoom out")
-                Spacer(Modifier.width(8.dp))
-                RoundButton(glyph = "+", onClick = { zoom = (zoom * 2f).coerceAtMost(MAX_ZOOM) }, size = 40.dp, description = "Zoom in")
-            }
-
-            ClipTimeline(
-                clips = editor.clips,
-                positionMs = editor.positionMs,
-                selected = editor.selected,
-                zoom = zoom,
-                onZoom = { zoom = it },
-                onScrubBy = editor::scrubBy,
-                onSelect = editor::select,
-                onMove = editor::moveClip,
-            )
-            Text(
-                "Drag to scrub · pinch to zoom · long-press a clip to move it",
-                color = Fresh.InkSoft,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(top = 6.dp).align(Alignment.CenterHorizontally),
-            )
-
-            // Precise cut: one frame at a time, then split right at the playhead.
+            // Floating navbar.
+            val has = editor.clips.isNotEmpty()
             Row(
-                Modifier.fillMaxWidth().padding(top = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                Modifier
+                    .padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+                    .fillMaxWidth()
+                    .shadow(8.dp, RoundedCornerShape(22.dp))
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Fresh.Card)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
             ) {
-                Tool("◀ 1f", enabled = editor.clips.isNotEmpty()) { editor.stepFrame(-1) }
-                Tool("✂ Split here", enabled = editor.clips.isNotEmpty(), accent = true, modifier = Modifier.weight(1f)) {
-                    if (!editor.splitAtPlayhead()) {
-                        Toast.makeText(context, "Too close to a cut to split here", Toast.LENGTH_SHORT).show()
-                    }
+                NavItem(Icons.Rounded.ContentCut, "Split", has) {
+                    if (!editor.splitAtPlayhead()) Toast.makeText(context, "Too close to a cut to split here", Toast.LENGTH_SHORT).show()
                 }
-                Tool("1f ▶", enabled = editor.clips.isNotEmpty()) { editor.stepFrame(1) }
+                NavItem(Icons.Rounded.Delete, "Delete", editor.selected in editor.clips.indices) { editor.deleteSelected() }
+                NavItem(Icons.Rounded.Crop, "Crop", has) { if (editor.target() >= 0) onCrop() }
+                NavItem(Icons.Rounded.Rotate90DegreesCw, "Rotate", has) { if (editor.target() >= 0) onCrop() }
+                NavItem(Icons.AutoMirrored.Rounded.VolumeUp, "Volume", has) { volumeFor = editor.target() }
+                NavItem(Icons.Rounded.TextFields, "Text", false) {}
+                NavItem(Icons.Rounded.ClosedCaption, "Captions", false) {}
             }
+        }
 
-            // Tools for the selected clip.
-            val clip = editor.clips.getOrNull(editor.selected)
-            if (clip != null) {
-                if (trimming) TrimPanel(clip, onTrim = editor::trimSelected, onDone = { trimming = false })
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Tool(if (trimming) "Trim ✓" else "Trim", modifier = Modifier.weight(1f)) { trimming = !trimming }
-                    Tool("Delete", modifier = Modifier.weight(1f)) {
-                        trimming = false
-                        editor.deleteSelected()
-                    }
-                }
-            } else {
-                Text(
-                    "Tap a clip to trim or delete it",
-                    color = Fresh.InkSoft,
-                    modifier = Modifier.padding(top = 20.dp, bottom = 28.dp).align(Alignment.CenterHorizontally),
-                )
-            }
+        val volumeClip = editor.clips.getOrNull(volumeFor)
+        if (volumeClip != null) {
+            VolumeSheet(
+                index = volumeFor,
+                volume = volumeClip.volume,
+                muted = volumeClip.muted,
+                onChange = { v, m -> editor.setVolume(volumeFor, v, m) },
+                onAll = { editor.volumeToAll(volumeFor) },
+                onDone = { volumeFor = -1 },
+            )
         }
 
         ExportOverlay(
@@ -185,63 +215,136 @@ fun EditorScreen(
     }
 }
 
-/** Two handles over the whole source: what's between them is what plays. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** A round icon button. */
 @Composable
-private fun TrimPanel(clip: Clip, onTrim: (Long, Long) -> Unit, onDone: () -> Unit) {
-    var range by remember(clip.id, clip.startMs, clip.endMs) {
-        mutableStateOf(clip.startMs.toFloat()..clip.endMs.toFloat())
-    }
-    Column(
+fun IconCircle(
+    icon: ImageVector,
+    description: String,
+    accent: Boolean = false,
+    enabled: Boolean = true,
+    size: Dp = 44.dp,
+    iconSize: Dp = 22.dp,
+    onClick: () -> Unit,
+) {
+    Box(
         Modifier
-            .fillMaxWidth()
-            .padding(top = 14.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Fresh.Card)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .size(size)
+            .clip(CircleShape)
+            .background(if (accent && enabled) Fresh.Green else Fresh.Card)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Trim  ${clock(range.start.toLong())} – ${clock(range.endInclusive.toLong())}",
-                color = Fresh.Ink,
-                modifier = Modifier.weight(1f),
-            )
-            Text("Done", color = Fresh.Green, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onDone).padding(6.dp))
-        }
-        RangeSlider(
-            value = range,
-            onValueChange = { range = it },
-            valueRange = 0f..clip.sourceMs.toFloat(),
-            onValueChangeFinished = { onTrim(range.start.toLong(), range.endInclusive.toLong()) },
-            colors = SliderDefaults.colors(thumbColor = Fresh.Green, activeTrackColor = Fresh.Green),
+        Icon(
+            icon,
+            description,
+            tint = when {
+                !enabled -> Fresh.InkSoft.copy(alpha = 0.5f)
+                accent -> Color.White
+                else -> Fresh.Ink
+            },
+            modifier = Modifier.size(iconSize),
         )
     }
 }
 
+/** An icon with a small label under it. */
 @Composable
-private fun Tool(
-    label: String,
-    enabled: Boolean = true,
-    accent: Boolean = false,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val fg = when {
-        !enabled -> Fresh.InkSoft.copy(alpha = 0.5f)
-        accent -> Color.White
-        else -> Fresh.Ink
+fun LabeledIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        IconCircle(icon, label, onClick = onClick)
+        Text(label, color = Fresh.InkSoft, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
     }
-    Box(
-        modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(50))
-            .background(if (accent && enabled) Fresh.Green else Fresh.Card)
+}
+
+@Composable
+private fun NavItem(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    val tint = if (enabled) Fresh.Ink else Fresh.InkSoft.copy(alpha = 0.45f)
+    Column(
+        Modifier
+            .width(62.dp)
+            .clip(RoundedCornerShape(12.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 18.dp),
-        contentAlignment = Alignment.Center,
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(label, color = fg, fontWeight = FontWeight.SemiBold)
+        Icon(icon, label, tint = tint, modifier = Modifier.size(24.dp))
+        Text(label, color = tint, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
     }
+}
+
+/** Per-clip volume: mute, 0–200%, apply to all. */
+@Composable
+private fun VolumeSheet(
+    index: Int,
+    volume: Float,
+    muted: Boolean,
+    onChange: (Float, Boolean) -> Unit,
+    onAll: () -> Unit,
+    onDone: () -> Unit,
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xFF141518).copy(alpha = 0.3f))
+            .pointerInput(Unit) { detectTapGestures { onDone() } },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .background(Fresh.Card)
+                .pointerInput(Unit) { detectTapGestures { } }
+                .safeDrawingPadding()
+                .padding(horizontal = 22.dp, vertical = 16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 18.dp)) {
+                Text("Volume", color = Fresh.Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("  ·  Clip ${index + 1}", color = Fresh.InkSoft, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                IconCircle(Icons.Rounded.Check, "Done", accent = true, size = 36.dp, iconSize = 18.dp, onClick = onDone)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconCircle(
+                    if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                    if (muted) "Unmute" else "Mute",
+                    onClick = { onChange(volume, !muted) },
+                )
+                Slider(
+                    value = volume,
+                    onValueChange = { onChange(it, false) },
+                    valueRange = 0f..2f,
+                    colors = SliderDefaults.colors(thumbColor = Fresh.Green, activeTrackColor = Fresh.Green),
+                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                )
+                Text(
+                    if (muted) "Muted" else "${(volume * 100).toInt()}%",
+                    color = Fresh.Ink,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.width(56.dp),
+                )
+            }
+            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("100%") { onChange(1f, false) }
+                Chip("Apply to all clips", onClick = onAll)
+            }
+            Spacer(Modifier.padding(bottom = 8.dp))
+        }
+    }
+}
+
+@Composable
+private fun Chip(label: String, onClick: () -> Unit) {
+    Text(
+        label,
+        color = Fresh.Ink,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(Fresh.Page)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    )
 }
 
 @Composable
@@ -255,7 +358,7 @@ private fun ExportOverlay(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.6f))
+            .background(Color.Black.copy(alpha = 0.5f))
             .pointerInput(Unit) { detectTapGestures { } },
         contentAlignment = Alignment.Center,
     ) {
@@ -263,7 +366,7 @@ private fun ExportOverlay(
             Modifier
                 .padding(32.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(Fresh.Page)
+                .background(Fresh.Card)
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

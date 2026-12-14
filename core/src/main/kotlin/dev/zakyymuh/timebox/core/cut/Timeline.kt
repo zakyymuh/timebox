@@ -11,6 +11,13 @@ data class Clip(
     val startMs: Long = 0,
     val endMs: Long = sourceMs,
     val frameRate: Float = 30f,
+    /** Display size of the source (after its rotation metadata). */
+    val width: Int = 1080,
+    val height: Int = 1920,
+    val framing: Framing = Framing(),
+    /** 0..2, 1 = as filmed. */
+    val volume: Float = 1f,
+    val muted: Boolean = false,
 ) {
     val lengthMs: Long get() = endMs - startMs
 }
