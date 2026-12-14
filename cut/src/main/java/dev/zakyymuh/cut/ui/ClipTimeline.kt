@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.zakyymuh.timebox.core.cut.Caption
 import dev.zakyymuh.timebox.core.cut.Clip
 import dev.zakyymuh.timebox.core.cut.TextBox
 import dev.zakyymuh.timebox.core.cut.Timeline
@@ -59,6 +60,14 @@ private val TEXT_BG = Color(0xFFEBE4FF)
 private val TEXT_SEL = Color(0xFFDCD2FF)
 private val TEXT_INK = Color(0xFF4A2FB8)
 private val TEXT_ACCENT = Color(0xFF7A5AF8)
+private val LANE_STEP = 34.dp
+private val CAP_BG = Color(0xFFD1FADF)
+private val CAP_SEL = Color(0xFFB5F0CB)
+private val CAP_INK = Color(0xFF05603A)
+private val CAP_ACCENT = Color(0xFF12B76A)
+
+/** Which row of the timeline a touch at [y] is on. */
+private enum class Lane { Clips, Texts, Captions }
 
 /** The filmstrip frame of [uri] at whole second [second]. */
 fun frameKey(uri: String, second: Long) = "$uri@$second"
@@ -85,6 +94,11 @@ fun ClipTimeline(
     onSelectText: (Long) -> Unit = {},
     onTrimText: (id: Long, startMs: Long, endMs: Long) -> Unit = { _, _, _ -> },
     onMoveText: (id: Long, startMs: Long) -> Unit = { _, _ -> },
+    captions: List<Caption> = emptyList(),
+    captionsSelected: Boolean = false,
+    selectedCaption: Long = -1,
+    onSelectCaption: (Long) -> Unit = {},
+    onTrimCaption: (id: Long, startMs: Long, endMs: Long) -> Unit = { _, _, _ -> },
 ) {
     // Read and written by the gestures between frames, so a pinch compounds smoothly.
     val zoomRef = remember { floatArrayOf(1f) }
@@ -100,6 +114,19 @@ fun ClipTimeline(
     val chosenText by rememberUpdatedState(selectedText)
     var draggingText by remember { mutableLongStateOf(-1L) }
     var textTrimEdge by remember { mutableIntStateOf(-1) }
+    var capTrimEdge by remember { mutableIntStateOf(-1) }
+    val capList by rememberUpdatedState(captions)
+    val chosenCap by rememberUpdatedState(selectedCaption)
+    // The text lane is under the clips; the captions lane under that (or in its place).
+    val capTop = if (texts.isEmpty()) LANE_TOP else LANE_TOP + LANE_STEP
+    val capTopNow by rememberUpdatedState(capTop)
+    fun laneAt(y: Float, density: androidx.compose.ui.unit.Density): Lane = with(density) {
+        when {
+            capList.isNotEmpty() && y >= capTopNow.toPx() -> Lane.Captions
+            textList.isNotEmpty() && y >= LANE_TOP.toPx() -> Lane.Texts
+            else -> Lane.Clips
+        }
+    }
     val measurer = rememberTextMeasurer()
 
     val ink = Fresh.Ink
@@ -110,7 +137,7 @@ fun ClipTimeline(
     Canvas(
         modifier
             .fillMaxWidth()
-            .height(if (texts.isEmpty()) 92.dp else 126.dp)
+            .height(92.dp + LANE_STEP * ((if (texts.isEmpty()) 0 else 1) + (if (captions.isEmpty()) 0 else 1)))
             .clipToBounds()
             .pointerInput(Unit) {
                 detectTransformGestures { _, pan, zoomBy, _ ->
@@ -127,10 +154,10 @@ fun ClipTimeline(
                 detectTapGestures { at ->
                     val pxPerMs = SECOND.toPx() * zoomRef[0] / 1000f
                     val ms = pos + ((at.x - size.width / 2f) / pxPerMs).roundToLong()
-                    if (at.y >= LANE_TOP.toPx()) {
-                        textList.lastOrNull { it.showsAt(ms) }?.let { onSelectText(it.id) }
-                    } else if (ms in 0 until Timeline.totalMs(list)) {
-                        Timeline.locate(list, ms)?.let { onSelect(it.index) }
+                    when (laneAt(at.y, this)) {
+                        Lane.Captions -> onSelectCaption(capList.firstOrNull { it.showsAt(ms) }?.id ?: -1L)
+                        Lane.Texts -> textList.lastOrNull { it.showsAt(ms) }?.let { onSelectText(it.id) }
+                        Lane.Clips -> if (ms in 0 until Timeline.totalMs(list)) Timeline.locate(list, ms)?.let { onSelect(it.index) }
                     }
                 }
             }
@@ -145,7 +172,10 @@ fun ClipTimeline(
                     onDragStart = { at ->
                         startX = at.x
                         dragX = 0f
-                        if (at.y >= LANE_TOP.toPx()) {
+                        val lane = laneAt(at.y, this)
+                        if (lane == Lane.Captions) {
+                            // Caption lines keep their order; long-press does nothing there.
+                        } else if (lane == Lane.Texts) {
                             val pxPerMs = SECOND.toPx() * zoomRef[0] / 1000f
                             val ms = pos + ((at.x - size.width / 2f) / pxPerMs).roundToLong()
                             draggingText = textList.lastOrNull { it.showsAt(ms) }?.id ?: -1L
@@ -185,7 +215,38 @@ fun ClipTimeline(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    if (down.position.y >= LANE_TOP.toPx()) {
+                    val lane = laneAt(down.position.y, this)
+                    if (lane == Lane.Captions) {
+                        val i = capList.indexOfFirst { it.id == chosenCap }
+                        val c = capList.getOrNull(i) ?: return@awaitEachGesture
+                        val pxPerMs = SECOND.toPx() * zoomRef[0] / 1000f
+                        val left = size.width / 2f + (c.startMs - pos) * pxPerMs
+                        val right = left + (c.endMs - c.startMs) * pxPerMs
+                        val reach = 12.dp.toPx() + 8.dp.toPx()
+                        val edge = when {
+                            down.position.x in (left - 8.dp.toPx())..(left + reach) -> Edge.Start
+                            down.position.x in (right - reach)..(right + 8.dp.toPx()) -> Edge.End
+                            else -> return@awaitEachGesture
+                        }
+                        down.consume()
+                        capTrimEdge = edge.ordinal
+                        trimDelta = 0L
+                        var moved = 0f
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            moved += change.positionChange().x
+                            change.consume()
+                            trimDelta = (moved / pxPerMs).roundToLong()
+                        }
+                        val d = trimDelta
+                        capTrimEdge = -1
+                        trimDelta = 0L
+                        if (edge == Edge.Start) onTrimCaption(c.id, c.startMs + d, c.endMs) else onTrimCaption(c.id, c.startMs, c.endMs + d)
+                        return@awaitEachGesture
+                    }
+                    if (lane == Lane.Texts) {
                         val t = textList.firstOrNull { it.id == chosenText } ?: return@awaitEachGesture
                         val pxPerMs = SECOND.toPx() * zoomRef[0] / 1000f
                         val left = size.width / 2f + (t.startMs - pos) * pxPerMs
@@ -329,6 +390,35 @@ fun ClipTimeline(
                 val hw = 12.dp.toPx()
                 drawPath(Path().apply { addRoundRect(RoundRect(px0, laneY, px0 + hw, laneY + laneH, topLeftCornerRadius = pillR, bottomLeftCornerRadius = pillR)) }, TEXT_ACCENT)
                 drawPath(Path().apply { addRoundRect(RoundRect(px0 + pw - hw, laneY, px0 + pw, laneY + laneH, topRightCornerRadius = pillR, bottomRightCornerRadius = pillR)) }, TEXT_ACCENT)
+            }
+        }
+
+        // The captions track: green pills, one per line.
+        val capY = capTop.toPx()
+        captions.forEachIndexed { i, c ->
+            var cs = c.startMs
+            var ce = c.endMs
+            if (c.id == selectedCaption && capTrimEdge >= 0) {
+                // The same limits as Captions.trim: between the neighbours, at least 300 ms.
+                val lo = captions.getOrNull(i - 1)?.endMs ?: 0L
+                val hi = captions.getOrNull(i + 1)?.startMs ?: total
+                if (capTrimEdge == Edge.Start.ordinal) cs = (cs + trimDelta).coerceIn(lo, maxOf(lo, ce - 300))
+                else ce = (ce + trimDelta).coerceIn(minOf(cs + 300, hi), hi)
+            }
+            val px0 = x(cs) + 1.dp.toPx()
+            val pw = ((ce - cs) * pxPerMs - 2.dp.toPx()).coerceAtLeast(2f)
+            if (px0 > size.width || px0 + pw < 0) return@forEachIndexed
+            val sel = c.id == selectedCaption
+            drawRoundRect(if (captionsSelected) CAP_SEL else CAP_BG, Offset(px0, capY), Size(pw, laneH), pillR)
+            val laid = measurer.measure(c.text.ifBlank { "…" }, TextStyle(color = CAP_INK, fontSize = 11.sp), maxLines = 1)
+            clipRect(px0, capY, px0 + pw, capY + laneH) {
+                drawText(laid, topLeft = Offset(px0 + if (sel) 16.dp.toPx() else 6.dp.toPx(), capY + (laneH - laid.size.height) / 2))
+            }
+            if (sel) {
+                drawRoundRect(CAP_ACCENT, Offset(px0, capY), Size(pw, laneH), pillR, style = Stroke(2.dp.toPx()))
+                val hw = 12.dp.toPx()
+                drawPath(Path().apply { addRoundRect(RoundRect(px0, capY, px0 + hw, capY + laneH, topLeftCornerRadius = pillR, bottomLeftCornerRadius = pillR)) }, CAP_ACCENT)
+                drawPath(Path().apply { addRoundRect(RoundRect(px0 + pw - hw, capY, px0 + pw, capY + laneH, topRightCornerRadius = pillR, bottomRightCornerRadius = pillR)) }, CAP_ACCENT)
             }
         }
 

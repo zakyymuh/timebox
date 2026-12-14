@@ -74,6 +74,9 @@ fun FramedVideo(player: Player, clip: Clip?, framing: Framing, boxHeight: Dp, mo
                 player,
                 Modifier.height(boxHeight).aspectRatio(9f / 16f),
                 surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
+                // Between clips the player briefly has no tracks; keep the last frame up rather
+                // than flashing the black shutter.
+                keepContentOnReset = true,
                 contentScale = ContentScale.Crop,
             )
             return@Box
@@ -94,6 +97,9 @@ fun FramedVideo(player: Player, clip: Clip?, framing: Framing, boxHeight: Dp, mo
                     translationY = k * win.centerY.toFloat()
                 },
             surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
+                // Between clips the player briefly has no tracks; keep the last frame up rather
+                // than flashing the black shutter.
+                keepContentOnReset = true,
             contentScale = ContentScale.Fit,
         )
     }

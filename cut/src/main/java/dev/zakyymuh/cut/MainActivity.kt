@@ -15,7 +15,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewmodel.compose.viewModel
-import dev.zakyymuh.cut.ui.CaptionTestScreen
 import dev.zakyymuh.cut.ui.CropScreen
 import dev.zakyymuh.cut.ui.EditorScreen
 import dev.zakyymuh.cut.ui.HomeScreen
@@ -46,7 +45,7 @@ val CutDark = Palette(
     error = Color(0xFFF97066),
 )
 
-private enum class Screen { Home, Editor, Crop, CaptionTest }
+private enum class Screen { Home, Editor, Crop }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -96,13 +95,16 @@ private fun CutApp() {
         }
         Screen.Editor -> {
             BackHandler {
-                if (editor.editingText) editor.closeTextSheet() else { editor.leave(); screen = Screen.Home }
+                when {
+                    editor.captionSheet != CaptionSheet.None -> editor.closeCaptionSheet()
+                    editor.editingText -> editor.closeTextSheet()
+                    else -> { editor.leave(); screen = Screen.Home }
+                }
             }
             EditorScreen(
                 editor = editor,
                 onBack = { editor.leave(); screen = Screen.Home },
                 onAddClips = pickVideos,
-                onCaptionTest = { editor.pause(); screen = Screen.CaptionTest },
                 onCrop = { editor.pause(); screen = Screen.Crop },
             )
         }
@@ -123,10 +125,6 @@ private fun CutApp() {
                     },
                 )
             }
-        }
-        Screen.CaptionTest -> {
-            BackHandler { screen = Screen.Editor }
-            CaptionTestScreen(editor = editor, onBack = { screen = Screen.Editor })
         }
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -64,6 +65,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Refresh
+import dev.zakyymuh.cut.CaptionSheet
 import dev.zakyymuh.cut.EditorViewModel
 import dev.zakyymuh.cut.ExportState
 import dev.zakyymuh.cut.Exporter
@@ -76,7 +80,6 @@ fun EditorScreen(
     editor: EditorViewModel,
     onBack: () -> Unit,
     onAddClips: () -> Unit,
-    onCaptionTest: () -> Unit,
     onCrop: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -85,7 +88,7 @@ fun EditorScreen(
     Box(Modifier.fillMaxSize().background(Fresh.Page)) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                // Top bar. Long-press the title for the hidden caption test.
+                // Top bar.
                 Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconCircle(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onBack)
                     Text(
@@ -95,8 +98,7 @@ fun EditorScreen(
                         fontSize = 22.sp,
                         modifier = Modifier
                             .padding(start = 14.dp)
-                            .weight(1f)
-                            .pointerInput(Unit) { detectTapGestures(onLongPress = { onCaptionTest() }) },
+                            .weight(1f),
                     )
                     IconCircle(
                         Icons.Rounded.IosShare,
@@ -110,7 +112,7 @@ fun EditorScreen(
                 // The 9:16 preview, framed exactly like the export. It takes all the free height.
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     val boxH = if (maxWidth * 16f / 9f < maxHeight) maxWidth * 16f / 9f else maxHeight
-                    val playing = Timeline.locate(editor.clips, editor.positionMs)?.let { editor.clips[it.index] }
+                    val playing = editor.clips.getOrNull(editor.playingIndex)
                     Box(
                         Modifier
                             .fillMaxHeight()
@@ -124,14 +126,17 @@ fun EditorScreen(
                         if (playing != null && playing.id in editor.missing) {
                             Text("This clip's video was deleted", color = Color.White, modifier = Modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(10.dp))
                         }
-                        if (!editor.playing && !editor.editingText) {
+                        val sheetOpen = editor.editingText || editor.captionSheet != CaptionSheet.None
+                        if (!editor.playing && !sheetOpen) {
                             Icon(Icons.Rounded.PlayArrow, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(64.dp))
                         }
+                        CaptionLayer(editor, Modifier.fillMaxSize())
                         TextLayer(editor, Modifier.fillMaxSize())
                     }
                 }
 
-                val editing = editor.editingText && editor.texts.any { it.id == editor.selectedText }
+                val editing = editor.editingText && editor.texts.any { it.id == editor.selectedText } ||
+                    editor.captionSheet != CaptionSheet.None
                 if (!editing) {
                 // Small play button and the exact time.
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -168,6 +173,11 @@ fun EditorScreen(
                         onSelectText = editor::selectText,
                         onTrimText = editor::trimText,
                         onMoveText = editor::moveText,
+                        captions = editor.captions,
+                        captionsSelected = editor.captionsSelected,
+                        selectedCaption = editor.selectedCaption,
+                        onSelectCaption = editor::selectCaptions,
+                        onTrimCaption = editor::trimCaption,
                     )
                     Box(
                         Modifier
@@ -189,6 +199,11 @@ fun EditorScreen(
                 TextSheet(editor, sheetBox)
                 return@Column
             }
+            when (editor.captionSheet) {
+                CaptionSheet.Edit -> { CaptionEditSheet(editor); return@Column }
+                CaptionSheet.Style -> { CaptionStyleSheet(editor); return@Column }
+                CaptionSheet.None -> Unit
+            }
 
             // Floating navbar.
             val has = editor.clips.isNotEmpty()
@@ -199,9 +214,16 @@ fun EditorScreen(
                     .shadow(8.dp, RoundedCornerShape(22.dp))
                     .clip(RoundedCornerShape(22.dp))
                     .background(Fresh.Card)
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
             ) {
+                if (editor.captionsSelected) {
+                    NavItem(Icons.AutoMirrored.Rounded.ArrowBack, "Clips", true) { editor.clearCaptionSelection() }
+                    NavItem(Icons.Rounded.Edit, "Edit", true) { editor.pause(); editor.captionSheet = CaptionSheet.Edit }
+                    NavItem(Icons.Rounded.Palette, "Style", true) { editor.captionSheet = CaptionSheet.Style }
+                    NavItem(Icons.Rounded.Refresh, "Redo", true) { editor.generateCaptions() }
+                    NavItem(Icons.Rounded.Delete, "Delete", true) { editor.deleteCaptions() }
+                    return@Row
+                }
                 if (editor.selectedText >= 0) {
                     NavItem(Icons.AutoMirrored.Rounded.ArrowBack, "Clips", true) { editor.clearTextSelection() }
                     NavItem(Icons.Rounded.Edit, "Edit", true) { editor.editingText = true }
@@ -212,15 +234,16 @@ fun EditorScreen(
                     NavItem(Icons.Rounded.Delete, "Delete", true) { editor.deleteText() }
                     return@Row
                 }
-                NavItem(Icons.Rounded.ContentCut, "Split", has) {
-                    if (!editor.splitAtPlayhead()) Toast.makeText(context, "Too close to a cut to split here", Toast.LENGTH_SHORT).show()
-                }
-                NavItem(Icons.Rounded.Delete, "Delete", editor.selected in editor.clips.indices) { editor.deleteSelected() }
+                // Split sits in the middle, where the thumb is.
                 NavItem(Icons.Rounded.Crop, "Crop", has) { if (editor.target() >= 0) onCrop() }
                 NavItem(Icons.Rounded.Rotate90DegreesCw, "Rotate", has) { if (editor.target() >= 0) onCrop() }
                 NavItem(Icons.AutoMirrored.Rounded.VolumeUp, "Volume", has) { volumeFor = editor.target() }
+                NavItem(Icons.Rounded.ContentCut, "Split", has) {
+                    if (!editor.splitAtPlayhead()) Toast.makeText(context, "Too close to a cut to split here", Toast.LENGTH_SHORT).show()
+                }
                 NavItem(Icons.Rounded.TextFields, "Text", has) { editor.pause(); editor.addText() }
-                NavItem(Icons.Rounded.ClosedCaption, "Captions", false) {}
+                NavItem(Icons.Rounded.ClosedCaption, "Captions", has) { editor.captionsTool() }
+                NavItem(Icons.Rounded.Delete, "Delete", editor.selected in editor.clips.indices) { editor.deleteSelected() }
             }
         }
 
@@ -235,6 +258,8 @@ fun EditorScreen(
                 onDone = { volumeFor = -1 },
             )
         }
+
+        ListeningOverlay(editor)
 
         ExportOverlay(
             state = editor.export,
@@ -287,18 +312,18 @@ fun LabeledIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun NavItem(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+private fun RowScope.NavItem(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
     val tint = if (enabled) Fresh.Ink else Fresh.InkSoft.copy(alpha = 0.45f)
     Column(
         Modifier
-            .width(62.dp)
+            .weight(1f)
             .clip(RoundedCornerShape(12.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, label, tint = tint, modifier = Modifier.size(24.dp))
-        Text(label, color = tint, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
+        Text(label, color = tint, fontSize = 10.5.sp, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 5.dp))
     }
 }
 

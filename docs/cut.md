@@ -86,7 +86,7 @@ Open the mockups in a browser. They are the spec for how each screen looks and b
   - Purple text track under the clips: pills with trim handles, long-press to move them in time.
   - When text is selected the navbar shows ‹, Edit, Style, Split, Copy and Delete.
   - Positions are stored as fractions of the frame, in `:core`, and burned in with `OverlayEffect`.
-- [ ] **5. Auto captions** (see `5-captions.html`).
+- [x] **5. Auto captions** (see `5-captions.html`).
   - The Captions navbar item runs Moonshine on all clips, offline, and shows "Listening to your clips…" with progress.
   - Green caption track. Chunks of 3–5 words in the lower third, with the spoken word highlighted (yellow by default, can be switched off).
   - When captions are selected the navbar shows ‹, Edit, Style, Redo and Delete.
@@ -119,3 +119,11 @@ Open the mockups in a browser. They are the spec for how each screen looks and b
     - `TextRender` draws each box to a bitmap at 1080×1920 scale (StaticLayout, bundled fonts, variable weights through `fontVariationSettings`). The preview shows that same bitmap scaled.
     - Export: one `OverlayEffect` of `TimedText` bitmap overlays on the **Composition**, so its times are whole-timeline times. Outside its time a box is hidden with alpha 0.
     - The custom colour is a tap-to-step hue swatch, not a full picker.
+- **Batch 5 (auto captions):**
+  - Rules in `core/.../cut/Captions.kt` (unit-tested): `place` moves the model's per-clip seconds onto the timeline, and `chunk` makes lines (2–3, 3–5 or 6+ words; a 700 ms pause always breaks, a sentence end breaks after 2 words). It also has `retype` (spreads the time evenly), `split`, `mergeUp`, `trim` (stays between the neighbours), `rechunk` and `fit`. `CaptionStyle` lives there too.
+  - Listening: the model loads once per run (`SpeechEngine.open`) and each clip's trimmed sound is transcribed in turn. Muted clips and clips without sound are skipped. If word times look like they count from the start of their line, they're shifted.
+  - `CaptionRender` draws one bitmap per line and spoken word (the highlight colours the word). The preview shows the same bitmap. The export uses one `CaptionOverlay` on the Composition that returns a new bitmap word by word (Media3's `BitmapOverlay` re-uploads when the bitmap changes).
+  - Changing words per line rechunks every line. Edited words are kept, but timeline trims on lines are lost.
+  - The hidden caption test (long-press CUT) is gone.
+  - Captions don't follow when clips are reordered or trimmed afterwards: use Redo.
+  - Also in this batch, at the user's request: the default navbar is Crop, Rotate, Volume, **Split** (in the middle), Text, Captions, Delete, and the items now share the bar's width instead of scrolling. Filmstrip frames are 64 px tall and 16-bit colour (`ClipProbe.STRIP_HEIGHT`), so they look softer and use much less memory.

@@ -149,19 +149,22 @@ private fun Corner(icon: androidx.compose.ui.graphics.vector.ImageVector, label:
     ) { Icon(icon, label, tint = Color(0xFF2A2C31), modifier = Modifier.size(13.dp)) }
 }
 
-private val COLORS = listOf(0xFFFFFFFF, 0xFF111111, 0xFFFF5A36, 0xFFFDB022, 0xFF6CC24A, 0xFF5B8DEF, 0xFFE879F9)
+/** The four bundled fonts, for the "Aa" buttons. */
+internal val FONTS = listOf(
+    FontFamily(Font(dev.zakyymuh.timebox.shared.R.font.inter_regular, FontWeight.ExtraBold)),
+    FontFamily(Font(R.font.bebas_neue)),
+    FontFamily(Font(R.font.playfair_italic, FontWeight.Bold, FontStyle.Italic)),
+    FontFamily(Font(R.font.caveat, FontWeight.Bold)),
+)
+
+internal val COLORS = listOf(0xFFFFFFFF, 0xFF111111, 0xFFFF5A36, 0xFFFDB022, 0xFF6CC24A, 0xFF5B8DEF, 0xFFE879F9)
 
 /** The text sheet: the words at the top, the style options right under them. */
 @Composable
 fun TextSheet(editor: EditorViewModel, box: TextBox) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(box.id) { runCatching { focus.requestFocus() } }
-    val fonts = listOf(
-        FontFamily(Font(dev.zakyymuh.timebox.shared.R.font.inter_regular, FontWeight.ExtraBold)),
-        FontFamily(Font(R.font.bebas_neue)),
-        FontFamily(Font(R.font.playfair_italic, FontWeight.Bold, FontStyle.Italic)),
-        FontFamily(Font(R.font.caveat, FontWeight.Bold)),
-    )
+    val fonts = FONTS
     Column(
         Modifier
             .fillMaxWidth()
@@ -255,7 +258,7 @@ fun TextSheet(editor: EditorViewModel, box: TextBox) {
 }
 
 @Composable
-private fun Option(on: Boolean, fill: Color = Color.White, onClick: () -> Unit, content: @Composable () -> Unit) {
+internal fun Option(on: Boolean, fill: Color = Color.White, onClick: () -> Unit, content: @Composable () -> Unit) {
     Box(
         Modifier
             .size(40.dp)

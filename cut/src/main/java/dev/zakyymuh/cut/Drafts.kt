@@ -1,7 +1,10 @@
 package dev.zakyymuh.cut
 
 import android.content.Context
+import dev.zakyymuh.timebox.core.cut.Caption
+import dev.zakyymuh.timebox.core.cut.CaptionStyle
 import dev.zakyymuh.timebox.core.cut.Clip
+import dev.zakyymuh.timebox.core.cut.Word
 import dev.zakyymuh.timebox.core.cut.Framing
 import dev.zakyymuh.timebox.core.cut.TextBox
 import org.json.JSONArray
@@ -16,6 +19,8 @@ data class Draft(
     val exported: Boolean = false,
     val clips: List<Clip> = emptyList(),
     val texts: List<TextBox> = emptyList(),
+    val captions: List<Caption> = emptyList(),
+    val captionStyle: CaptionStyle = CaptionStyle(),
 ) {
     val lengthMs: Long get() = clips.sumOf { it.lengthMs }
 }
@@ -60,10 +65,22 @@ object DraftStore {
                 .put("x", t.x.toDouble()).put("y", t.y.toDouble()).put("size", t.size.toDouble())
                 .put("font", t.font).put("color", t.color).put("background", t.background)
         }))
+        .put("captions", JSONArray(d.captions.map { c ->
+            JSONObject()
+                .put("id", c.id).put("startMs", c.startMs).put("endMs", c.endMs)
+                .put("words", JSONArray(c.words.map { w -> JSONArray().put(w.text).put(w.startMs).put(w.endMs) }))
+        }))
+        .put("captionStyle", d.captionStyle.let { st ->
+            JSONObject()
+                .put("font", st.font).put("box", st.box).put("color", st.color).put("highlight", st.highlight)
+                .put("highlightOn", st.highlightOn).put("position", st.position).put("perLine", st.perLine)
+        })
 
     private fun decode(o: JSONObject): Draft {
         val clips = o.optJSONArray("clips") ?: JSONArray()
         val texts = o.optJSONArray("texts") ?: JSONArray()
+        val captions = o.optJSONArray("captions") ?: JSONArray()
+        val st = o.optJSONObject("captionStyle") ?: JSONObject()
         return Draft(
             id = o.getString("id"),
             name = o.optString("name"),
@@ -106,6 +123,28 @@ object DraftStore {
                     background = t.optInt("background"),
                 )
             },
+            captions = (0 until captions.length()).map { i ->
+                val c = captions.getJSONObject(i)
+                val words = c.optJSONArray("words") ?: JSONArray()
+                Caption(
+                    id = c.getLong("id"),
+                    words = (0 until words.length()).map { k ->
+                        val w = words.getJSONArray(k)
+                        Word(w.getString(0), w.getLong(1), w.getLong(2))
+                    },
+                    startMs = c.getLong("startMs"),
+                    endMs = c.getLong("endMs"),
+                )
+            },
+            captionStyle = CaptionStyle(
+                font = st.optInt("font", 0),
+                box = st.optBoolean("box", false),
+                color = st.optLong("color", 0xFFFFFFFF),
+                highlight = st.optLong("highlight", 0xFFFDE047),
+                highlightOn = st.optBoolean("highlightOn", true),
+                position = st.optInt("position", 2),
+                perLine = st.optInt("perLine", 1),
+            ),
         )
     }
 }

@@ -33,6 +33,9 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
+import dev.zakyymuh.timebox.core.cut.Caption
+import dev.zakyymuh.timebox.core.cut.CaptionStyle
+import dev.zakyymuh.timebox.core.cut.Captions
 import dev.zakyymuh.timebox.core.cut.Clip
 import dev.zakyymuh.timebox.core.cut.ExportSpec
 import dev.zakyymuh.timebox.core.cut.Frame
@@ -58,7 +61,13 @@ class Exporter(private val context: Context) {
     private val output = File(context.cacheDir, "cut-export.mp4")
 
     /** Starts the export. Must be called on the main thread; [onState] is called there too. */
-    fun start(clips: List<Clip>, texts: List<TextBox>, onState: (ExportState) -> Unit) {
+    fun start(
+        clips: List<Clip>,
+        texts: List<TextBox>,
+        captions: List<Caption>,
+        style: CaptionStyle,
+        onState: (ExportState) -> Unit,
+    ) {
         cancel()
         output.delete()
         val fps = ExportSpec.frameRate(clips)
@@ -66,7 +75,8 @@ class Exporter(private val context: Context) {
         // Forced audio track: a silent clip next to one with sound would otherwise fail.
         val sequence = EditedMediaItemSequence.Builder(items).experimentalSetForceAudioTrack(true).build()
         // Text boxes go on the joined video, so their times are times on the whole timeline.
-        val overlays = texts.mapNotNull { box -> TextRender.bitmap(context, box)?.let { TimedText(box, it) } }
+        val overlays = texts.mapNotNull { box -> TextRender.bitmap(context, box)?.let { TimedText(box, it) } } +
+            listOfNotNull(if (captions.isNotEmpty()) CaptionOverlay(context, captions, style) else null)
         val composition = Composition.Builder(sequence)
             .apply { if (overlays.isNotEmpty()) setEffects(Effects(emptyList(), listOf(OverlayEffect(overlays)))) }
             // Phones film HDR by default; uploaded as-is it looks washed out on Instagram.
@@ -189,6 +199,37 @@ private class TimedText(private val box: TextBox, private val bitmap: Bitmap) : 
 
     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings =
         if (box.showsAt(presentationTimeUs / 1000)) shown else hidden
+}
+
+/**
+ * The caption line at each moment, with its spoken word lit. The bitmap changes word by word;
+ * Media3 uploads it again whenever a different bitmap comes back.
+ */
+@OptIn(UnstableApi::class)
+private class CaptionOverlay(
+    private val context: Context,
+    private val captions: List<Caption>,
+    private val style: CaptionStyle,
+) : BitmapOverlay() {
+    private val blank = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+    private val shown = settings(1f)
+    private val hidden = settings(0f)
+
+    private fun settings(alpha: Float) = StaticOverlaySettings.Builder()
+        .setBackgroundFrameAnchor(0f, 1f - style.y * 2f)
+        .setAlphaScale(alpha)
+        .build()
+
+    private fun lineAt(us: Long): Bitmap? {
+        val ms = us / 1000
+        val c = Captions.at(captions, ms) ?: return null
+        return CaptionRender.bitmap(context, c, c.spokenAt(ms), style)
+    }
+
+    override fun getBitmap(presentationTimeUs: Long): Bitmap = lineAt(presentationTimeUs) ?: blank
+
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings =
+        if (Captions.at(captions, presentationTimeUs / 1000)?.words?.isNotEmpty() == true) shown else hidden
 }
 
 /** The part of the source this clip plays. Shared by the preview and the export. */
