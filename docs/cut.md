@@ -55,7 +55,7 @@ Open the mockups in a browser. They are the spec for how each screen looks and b
   - Export 1080×1920 H.264 15 Mbps to `Movies/CUT`, with Share.
   - Hidden caption test: long-press the CUT title.
   - Rules in `core/.../cut/`: `Timeline`, `ExportSpec`, `Pcm` (unit-tested).
-- [ ] **1b. New look** (see `1-editor.html`).
+- [x] **1b. New look** (see `1-editor.html`).
   - Grey and blue palette. The top bar is ‹ back · CUT · Export (a blue icon button).
   - The preview takes all the free height, with no side padding.
   - A small play button (32 dp) and small time text (13 sp, hundredths).
@@ -65,7 +65,7 @@ Open the mockups in a browser. They are the spec for how each screen looks and b
     - **CapCut trim handles:** 16 dp blue bars on both edges of the selected clip. Drag one to trim that end. Show a live preview while dragging, and commit on release through `Timeline.trim`. A touch on a handle must win over scrub, tap and long-press: put that `pointerInput` last and consume.
     - A small floating white **+** button at the right edge of the clip track adds clips at the end. It replaces "+ Clips" in the top bar.
   - **Floating bottom navbar:** inset, rounded at 22 dp, with a soft shadow, icon over label. Items: Split, Delete, then Crop, Rotate, Volume, Text and Captions greyed out until their batch.
-- [ ] **2. Crop, rotate, volume per clip** (see `2-crop-rotate-volume.html`).
+- [x] **2. Crop, rotate, volume per clip** (see `2-crop-rotate-volume.html`).
   - Crop and Rotate open one full-screen view.
     - A fixed 9:16 box with a thirds grid. The video is dragged and pinched under it, and can never zoom out past fill.
     - An angle dial from −45° to +45° in 0.5° steps, snapping at 0°, with auto-zoom so no corners show.
@@ -104,3 +104,9 @@ Open the mockups in a browser. They are the spec for how each screen looks and b
   - Tap a block to select it (it doesn't seek). **Long-press and drag a block to reorder** (no Move buttons).
   - ◀ 1f / 1f ▶ step one frame. "✂ Split here" cuts at the playhead.
   - Batch 4 and 5 text and caption tracks should go into this same Canvas timeline, under the clip row.
+- **Batches 1b + 2 (built together):**
+  - `Clip` now carries `width`/`height` (display size after rotation metadata), `framing`, `volume` and `muted`.
+  - `core/.../cut/Framing.kt`: `Frame.window()` gives the 9:16 window on the rotated source, `cropNdc()` gives the Media3 `Crop` arguments, `panBy()` clamps panning, and `angle()` steps and snaps the angle. A test checks that the window never leaves the video.
+  - Export per clip: `ScaleAndRotateTransformation(totalDegrees, counterclockwise)`, then `Crop`, then `Presentation` at 1080×1920, then `GainProcessor` when the volume isn't 1.
+  - Preview: `FramedVideo` uses a TextureView, because a SurfaceView can't rotate. It sizes the video so the window is the box, with `rotationZ = -degrees` and a translation of (−k·cx, +k·cy).
+  - Volume preview tops out at 100%, because ExoPlayer's volume can't go above 1. The export applies up to 200%.

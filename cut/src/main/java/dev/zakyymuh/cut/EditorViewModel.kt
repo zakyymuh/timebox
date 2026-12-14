@@ -1,19 +1,27 @@
 package dev.zakyymuh.cut
 
 import android.app.Application
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import dev.zakyymuh.cut.ui.frameKey
 import dev.zakyymuh.timebox.core.cut.Clip
+import dev.zakyymuh.timebox.core.cut.Framing
 import dev.zakyymuh.timebox.core.cut.Timeline
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -49,6 +57,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     var captionTest by mutableStateOf<CaptionTest>(CaptionTest.Idle)
         private set
 
+    /** Filmstrip frames, by `frameKey(uri, second)`. */
+    val frames = mutableStateMapOf<String, ImageBitmap>()
+    private var framesJob: Job? = null
+
     private var nextId = 1L
 
     val totalMs: Long get() = Timeline.totalMs(clips)
@@ -62,6 +74,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                     positionMs = Timeline.startOf(clips, index) + player.currentPosition
                 }
                 playing = player.isPlaying
+                // Each clip's own volume. The preview tops out at 100%; the export goes to 200%.
+                clips.getOrNull(index)?.let { c -> player.volume = if (c.muted) 0f else c.volume.coerceAtMost(1f) }
                 val e = export
                 if (e is ExportState.Running) exporter.percent()?.let { if (it != e.percent) export = ExportState.Running(it) }
                 delay(50)
@@ -98,6 +112,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         clips = emptyList()
         selected = -1
         positionMs = 0
+        framesJob?.cancel()
+        frames.clear()
     }
 
     fun togglePlay() {
@@ -114,6 +130,32 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun select(index: Int) {
         selected = index
+    }
+
+    /** The clip a tool works on: the selected one, else the one under the playhead (and selects it). */
+    fun target(): Int {
+        if (selected !in clips.indices) selected = Timeline.locate(clips, positionMs)?.index ?: -1
+        return selected
+    }
+
+    /** Puts the playhead at the start of clip [index]. */
+    fun showClip(index: Int) {
+        if (index in clips.indices) seekTo(Timeline.startOf(clips, index))
+    }
+
+    fun setFraming(index: Int, framing: Framing) {
+        if (index !in clips.indices) return
+        clips = clips.mapIndexed { i, c -> if (i == index) c.copy(framing = framing) else c }
+    }
+
+    fun setVolume(index: Int, volume: Float, muted: Boolean) {
+        if (index !in clips.indices) return
+        clips = clips.mapIndexed { i, c -> if (i == index) c.copy(volume = volume.coerceIn(0f, 2f), muted = muted) else c }
+    }
+
+    fun volumeToAll(from: Int) {
+        val c = clips.getOrNull(from) ?: return
+        clips = clips.map { it.copy(volume = c.volume, muted = c.muted) }
     }
 
     /** Scrubbing the timeline: pauses and moves the playhead by [deltaMs]. */
@@ -171,6 +213,36 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         player.setMediaItems(list.map { it.mediaItem() }, spot.index, spot.sourceMs - list[spot.index].startMs)
         player.prepare()
         positionMs = keepAtMs.coerceIn(0, Timeline.totalMs(list))
+        loadFrames()
+    }
+
+    /** One small frame per second of every clip, loaded in the background, a source at a time. */
+    private fun loadFrames() {
+        val wanted = clips.groupBy { it.uri }.mapValues { (_, cs) ->
+            cs.flatMap { c -> (c.startMs / 1000)..((c.endMs - 1) / 1000) }.toSortedSet()
+        }
+        framesJob?.cancel()
+        framesJob = viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            for ((uri, seconds) in wanted) {
+                val missing = seconds.filter { !frames.containsKey(frameKey(uri, it)) }
+                if (missing.isEmpty()) continue
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(app, Uri.parse(uri))
+                    for (second in missing) {
+                        ensureActive()
+                        val bitmap = ClipProbe.frame(retriever, second * 1000) ?: continue
+                        val image = bitmap.asImageBitmap()
+                        withContext(Dispatchers.Main) { frames[frameKey(uri, second)] = image }
+                    }
+                } catch (e: Exception) {
+                    // A clip that can't be read just shows no frames.
+                } finally {
+                    retriever.release()
+                }
+            }
+        }
     }
 
     // ---- export ----

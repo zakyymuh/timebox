@@ -12,8 +12,12 @@ import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.audio.DefaultGainProvider
+import androidx.media3.common.audio.GainProcessor
+import androidx.media3.effect.Crop
 import androidx.media3.effect.FrameDropEffect
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
@@ -26,6 +30,7 @@ import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import dev.zakyymuh.timebox.core.cut.Clip
 import dev.zakyymuh.timebox.core.cut.ExportSpec
+import dev.zakyymuh.timebox.core.cut.Frame
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -104,12 +109,19 @@ class Exporter(private val context: Context) {
     }
 
     private fun effects(clip: Clip, fps: Int): Effects {
+        val window = Frame.window(clip.width, clip.height, clip.framing)
         val video = buildList<Effect> {
             if (clip.frameRate > fps + 1) add(FrameDropEffect.createDefaultFrameDropEffect(fps.toFloat()))
-            // Fill: scale up until 9:16 is covered, cutting off what sticks out.
+            // Rotate first (the frame grows to the rotated video's bounding box), then cut out
+            // the 9:16 window, then scale it to 1080×1920.
+            if (window.degrees % 360f != 0f) add(ScaleAndRotateTransformation.Builder().setRotationDegrees(window.degrees).build())
+            val (left, right, bottom, top) = Frame.cropNdc(window).toList()
+            add(Crop(left, right, bottom, top))
             add(Presentation.createForWidthAndHeight(ExportSpec.WIDTH, ExportSpec.HEIGHT, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
         }
-        return Effects(emptyList(), video)
+        val gain = if (clip.muted) 0f else clip.volume
+        val audio = if (gain == 1f) emptyList() else listOf(GainProcessor(DefaultGainProvider.Builder(gain).build()))
+        return Effects(audio, video)
     }
 
     private fun saveToGallery(): Uri {
