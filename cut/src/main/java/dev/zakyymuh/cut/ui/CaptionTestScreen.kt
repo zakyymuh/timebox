@@ -1,6 +1,7 @@
 package dev.zakyymuh.cut.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,8 +35,8 @@ import dev.zakyymuh.timebox.ui.theme.Fresh
 @Composable
 fun CaptionTestScreen(editor: EditorViewModel, onBack: () -> Unit) {
     val clip = editor.clips.getOrNull(editor.selected) ?: editor.clips.firstOrNull()
-    Column(Modifier.fillMaxSize().background(Fresh.Page).safeDrawingPadding().padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
+    Column(Modifier.fillMaxSize().background(Fresh.Page).safeDrawingPadding().padding(horizontal = 20.dp, vertical = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 20.dp)) {
             RoundButton(glyph = "‹", onClick = onBack, description = "Back")
             Text("Caption test", color = Fresh.Ink, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.padding(start = 14.dp))
         }
@@ -43,13 +44,14 @@ fun CaptionTestScreen(editor: EditorViewModel, onBack: () -> Unit) {
             if (clip == null) "Add a clip first." else "Transcribes the selected clip (${clock(clip.lengthMs)}) with Moonshine Small. " +
                 "The first run downloads the model, about 164 MB.",
             color = Fresh.InkSoft,
+            lineHeight = 22.sp,
         )
         val state = editor.captionTest
         Button(
             onClick = editor::runCaptionTest,
             enabled = clip != null && state !is CaptionTest.Busy,
             colors = ButtonDefaults.buttonColors(containerColor = Fresh.Green, contentColor = Color.White),
-            modifier = Modifier.padding(vertical = 12.dp),
+            modifier = Modifier.padding(top = 20.dp, bottom = 20.dp),
         ) { Text("Run test") }
 
         when (state) {
@@ -64,9 +66,9 @@ fun CaptionTestScreen(editor: EditorViewModel, onBack: () -> Unit) {
                     state.summary,
                     color = if (state.wordsOk) Fresh.Ink else Fresh.Error,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(bottom = 8.dp),
+                    modifier = Modifier.padding(bottom = 16.dp),
                 )
-                LazyColumn {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(state.lines) { line ->
                         Text(
                             line,
@@ -74,10 +76,9 @@ fun CaptionTestScreen(editor: EditorViewModel, onBack: () -> Unit) {
                             fontSize = 13.sp,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 4.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(Fresh.Card)
-                                .padding(10.dp),
+                                .padding(16.dp),
                         )
                     }
                 }

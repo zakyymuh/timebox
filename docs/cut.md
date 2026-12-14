@@ -34,7 +34,7 @@ CUT (`:cut`, `dev.zakyymuh.cut`) is a personal Android video editor for Instagra
 
 ## Batches
 
-- [ ] **1. Clips + export.** Add clips (photo picker), reorder, trim, split, delete, preview in 9:16 fill, export 1080×1920 H.264 15 Mbps, save to `Movies/CUT`, Share. Hidden caption test (long-press the CUT title): download the Moonshine model, transcribe a clip, show word timings.
+- [x] **1. Clips + export.** (PR #19; the timeline was reworked after it: see notes) Add clips (photo picker), reorder, trim, split, delete, preview in 9:16 fill, export 1080×1920 H.264 15 Mbps, save to `Movies/CUT`, Share. Hidden caption test (long-press the CUT title): download the Moonshine model, transcribe a clip, show word timings.
   - Rules in `core/.../cut/`: `Timeline` (lengths, move, trim, split, locate) and `ExportSpec` (size, bitrate, fps rule), plus `Pcm` (downmix and resample to 16 kHz). All unit-tested.
 - [ ] **2. Crop, rotate, volume per clip.** A full-screen crop view with a 9:16 box, 90° buttons, a free angle slider with auto-zoom (math in `:core`), volume 0–200% and mute. Export applies `Crop`, `ScaleAndRotateTransformation` and `GainProcessor`. The preview has to match.
 - [ ] **3. Drafts.** Serialize the edit to JSON in app storage, autosave on every change, draft list on Home. Photo-picker URIs need `takePersistableUriPermission` so a draft can reopen its clips. Show "missing clip" if one was deleted.
@@ -43,4 +43,10 @@ CUT (`:cut`, `dev.zakyymuh.cut`) is a personal Android video editor for Instagra
 
 ## Notes for the next batch
 
-_(fill in after each batch ships)_
+- **Batch 1 phone test (2026-12-14):** Moonshine **word timing is OK** on the phone, so there's no need for the sherpa-onnx fallback.
+- **Timeline rework (after batch 1, at the user's request):**
+  - Roomier layout (20 dp margins, about 16–20 dp between sections, 48 dp buttons). No thumbnails on the clips.
+  - `ClipTimeline`: the playhead is fixed in the center and the clips slide under it. Drag to scrub, pinch or − / + to zoom (0.2×–8×, 60 dp per second at 1×).
+  - Tap a block to select it (it doesn't seek). **Long-press and drag a block to reorder** (no Move buttons).
+  - ◀ 1f / 1f ▶ step one frame. "✂ Split here" cuts at the playhead.
+  - Batch 4 and 5 text and caption tracks should go into this same Canvas timeline, under the clip row.
