@@ -29,13 +29,13 @@ jobs:
 
       # The runner has the Android SDK at $ANDROID_HOME, which is also what
       # settings.gradle.kts keys the Android modules off.
-      - name: Test the three apps
+      - name: Test the apps
         if: hashFiles('app/build.gradle.kts') != ''
-        run: ./gradlew :app:testDebugUnitTest :habits:testDebugUnitTest :motor:testDebugUnitTest
+        run: ./gradlew :app:testDebugUnitTest :habits:testDebugUnitTest :motor:testDebugUnitTest :cut:testDebugUnitTest
 
-      - name: Build the three debug APKs
+      - name: Build the debug APKs
         if: hashFiles('app/build.gradle.kts') != ''
-        run: ./gradlew :app:assembleDebug :habits:assembleDebug :motor:assembleDebug
+        run: ./gradlew :app:assembleDebug :habits:assembleDebug :motor:assembleDebug :cut:assembleDebug
 
       # Every app is signed with the committed app/debug.keystore, so each later build
       # installs over the last one. A different key would force an uninstall, which
@@ -44,7 +44,7 @@ jobs:
         if: hashFiles('app/build.gradle.kts') != ''
         run: |
           signer="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
-          for module in app habits motor; do
+          for module in app habits motor cut; do
             "$signer" verify --print-certs "$module"/build/outputs/apk/debug/*.apk | grep 'SHA-256 digest'
           done | sort -u > digests.txt
           cat digests.txt
@@ -74,6 +74,14 @@ jobs:
           path: motor/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
+      - name: Upload CUT APK
+        if: hashFiles('cut/build.gradle.kts') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: cut-debug-apk
+          path: cut/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
       # Test reports are the only way to read a failure from here.
       - name: Upload test reports
         if: failure()
@@ -85,4 +93,5 @@ jobs:
             app/build/reports/tests/
             habits/build/reports/tests/
             motor/build/reports/tests/
+            cut/build/reports/tests/
           if-no-files-found: ignore
