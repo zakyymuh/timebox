@@ -23,8 +23,10 @@ data class Caption(val id: Long, val words: List<Word>, val startMs: Long, val e
 
 /** How every caption looks. */
 data class CaptionStyle(
-    /** 0 Inter Bold, 1 Bebas Neue, 2 Playfair italic, 3 Caveat (the same fonts as text boxes). */
+    /** A [Fonts] number, the same fonts as text boxes. */
     val font: Int = 0,
+    /** A [Fonts.WEIGHTS] index: 0 Regular, 1 Medium, 2 Bold. */
+    val weight: Int = 2,
     /** A dark box behind the words instead of a shadow. */
     val box: Boolean = false,
     val color: Long = 0xFFFFFFFF,
@@ -39,7 +41,7 @@ data class CaptionStyle(
     val y: Float get() = when (position) { 0 -> 0.2f; 1 -> 0.5f; else -> 0.74f }
 
     /** Font size as a fraction of the frame height. */
-    val size: Float get() = if (font == 1) 0.05f else 0.04f
+    val size: Float get() = if (font == Fonts.BEBAS || font == Fonts.OSWALD) 0.05f else 0.04f
 }
 
 /**

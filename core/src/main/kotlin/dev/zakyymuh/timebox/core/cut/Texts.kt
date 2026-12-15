@@ -16,14 +16,39 @@ data class TextBox(
     val x: Float = 0.5f,
     val y: Float = 0.4f,
     val size: Float = 0.045f,
-    /** 0 Inter Bold, 1 Bebas Neue, 2 Playfair italic, 3 Caveat. */
+    /** A [Fonts] number. */
     val font: Int = 0,
+    /** A [Fonts.WEIGHTS] index: 0 Regular, 1 Medium, 2 Bold. */
+    val weight: Int = 1,
     val color: Long = 0xFFFFFFFF,
     /** 0 none, 1 solid dark box, 2 highlight box in the text colour. */
     val background: Int = 0,
 ) {
     val lengthMs: Long get() = endMs - startMs
     fun showsAt(ms: Long) = ms in startMs until endMs
+}
+
+/**
+ * The bundled fonts, by number. The numbers are stored in drafts, so they never change;
+ * [ORDER] is how they're shown.
+ */
+object Fonts {
+    const val INTER = 0
+    const val BEBAS = 1
+    const val PLAYFAIR = 2
+    const val CAVEAT = 3
+    const val MONTSERRAT = 4
+    const val POPPINS = 5
+    const val OSWALD = 6
+    const val COUNT = 7
+
+    val ORDER = listOf(INTER, MONTSERRAT, POPPINS, OSWALD, BEBAS, PLAYFAIR, CAVEAT)
+
+    /** Regular, Medium, Bold. */
+    val WEIGHTS = listOf(400, 500, 700)
+
+    /** Bebas Neue comes in one weight only. */
+    fun hasWeights(font: Int) = font != BEBAS
 }
 
 /** The rules for the text track. Every edit returns a new list; boxes stay inside the video. */
@@ -87,7 +112,8 @@ object Texts {
         x = t.x.coerceIn(0f, 1f),
         y = t.y.coerceIn(0f, 1f),
         size = t.size.coerceIn(MIN_SIZE, MAX_SIZE),
-        font = t.font.coerceIn(0, 3),
+        font = t.font.coerceIn(0, Fonts.COUNT - 1),
+        weight = t.weight.coerceIn(0, Fonts.WEIGHTS.lastIndex),
         background = t.background.coerceIn(0, 2),
     )
 }

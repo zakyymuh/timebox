@@ -78,6 +78,7 @@ private fun CutApp() {
             LaunchedEffect(Unit) { editor.refreshDrafts() }
             HomeScreen(
                 drafts = editor.drafts,
+                templates = editor.templates,
                 thumbs = editor.draftThumbs,
                 onLoadThumb = editor::loadDraftThumb,
                 onNew = {
@@ -91,6 +92,13 @@ private fun CutApp() {
                 onRename = editor::renameDraft,
                 onDuplicate = editor::duplicateDraft,
                 onDelete = editor::deleteDraft,
+                onSaveTemplate = editor::saveTemplate,
+                onUseTemplate = { t ->
+                    editor.newFromTemplate(t)
+                    pickVideos()
+                },
+                onRenameTemplate = editor::renameTemplate,
+                onDeleteTemplate = editor::deleteTemplate,
             )
         }
         Screen.Editor -> {

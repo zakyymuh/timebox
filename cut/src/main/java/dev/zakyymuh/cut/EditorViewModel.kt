@@ -28,6 +28,7 @@ import dev.zakyymuh.timebox.core.cut.Captions
 import dev.zakyymuh.timebox.core.cut.Clip
 import dev.zakyymuh.timebox.core.cut.Word
 import dev.zakyymuh.timebox.core.cut.Framing
+import dev.zakyymuh.timebox.core.cut.History
 import dev.zakyymuh.timebox.core.cut.TextBox
 import dev.zakyymuh.timebox.core.cut.Texts
 import dev.zakyymuh.timebox.core.cut.Timeline
@@ -146,6 +147,55 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     private var nextId = 1L
 
+    // ---- undo ----
+    private data class EditState(
+        val clips: List<Clip>,
+        val texts: List<TextBox>,
+        val captions: List<Caption>,
+        val style: CaptionStyle,
+    )
+
+    private val history = History<EditState>()
+    var canUndo by mutableStateOf(false)
+        private set
+
+    private fun state() = EditState(clips, texts, captions, captionStyle)
+
+    /** Runs one change to the edit and records it as an undo step ([key]: see [History.changed]). */
+    private inline fun edit(key: String? = null, change: () -> Unit) {
+        val before = state()
+        change()
+        history.changed(before, state(), key)
+        canUndo = history.canUndo
+    }
+
+    /** A drag or a sheet is over: the next change is a new undo step. */
+    fun endEditSession() = history.endSession()
+
+    fun undo() {
+        val s = history.undo() ?: return
+        canUndo = history.canUndo
+        texts = s.texts
+        captions = s.captions
+        captionStyle = s.style
+        if (s.clips != clips) set(s.clips, positionMs)
+        // Whatever was selected may be gone now.
+        if (selected !in clips.indices) selected = -1
+        if (texts.none { it.id == selectedText }) {
+            selectedText = -1
+            editingText = false
+        }
+        if (captions.none { it.id == selectedCaption }) selectedCaption = -1
+        if (captions.isEmpty()) {
+            captionsSelected = false
+            captionSheet = CaptionSheet.None
+        }
+    }
+
+    // ---- templates ----
+    var templates by mutableStateOf<List<Template>>(emptyList())
+        private set
+
     val totalMs: Long get() = Timeline.totalMs(clips)
 
     init {
@@ -207,7 +257,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             val at = positionMs
-            set(clips + added, at)
+            // The first clips of a draft aren't an undo step: undoing them would leave nothing.
+            if (clips.isEmpty()) set(added, at) else edit { set(clips + added, at) }
             if (selected !in clips.indices && clips.isNotEmpty()) selected = clips.lastIndex
             adding = false
         }
@@ -229,6 +280,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         selectedText = -1
         editingText = false
         missing = emptySet()
+        history.clear()
+        canUndo = false
         positionMs = 0
         framesJob?.cancel()
         frames.clear()
@@ -284,38 +337,40 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun addText() {
         val id = nextId++
         val before = texts.size
-        texts = Texts.add(texts, id, positionMs, totalMs)
+        // Adding and then typing in the sheet is one undo step.
+        edit("text-$id") { texts = Texts.add(texts, id, positionMs, totalMs) }
         if (texts.size == before) return
         selectText(id)
         editingText = true
     }
 
-    fun updateText(id: Long, change: (TextBox) -> TextBox) {
-        texts = Texts.update(texts, id, change)
+    /** [key] groups changes into one undo step: the sheet's by default, a drag passes its own. */
+    fun updateText(id: Long, key: String = "text-$id", change: (TextBox) -> TextBox) {
+        edit(key) { texts = Texts.update(texts, id, change) }
     }
 
     fun trimText(id: Long, startMs: Long, endMs: Long) {
-        texts = Texts.trim(texts, id, startMs, endMs, totalMs)
+        edit { texts = Texts.trim(texts, id, startMs, endMs, totalMs) }
     }
 
     fun moveText(id: Long, startMs: Long) {
-        texts = Texts.moveTo(texts, id, startMs, totalMs)
+        edit { texts = Texts.moveTo(texts, id, startMs, totalMs) }
     }
 
     fun splitText(): Boolean {
         val before = texts.size
-        texts = Texts.split(texts, selectedText, positionMs, nextId++)
+        edit { texts = Texts.split(texts, selectedText, positionMs, nextId++) }
         return texts.size != before
     }
 
     fun copyText() {
         val id = nextId++
-        texts = Texts.copy(texts, selectedText, id, totalMs)
+        edit { texts = Texts.copy(texts, selectedText, id, totalMs) }
         selectText(id)
     }
 
     fun deleteText() {
-        texts = Texts.remove(texts, selectedText)
+        edit { texts = Texts.remove(texts, selectedText) }
         clearTextSelection()
     }
 
@@ -323,6 +378,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun closeTextSheet() {
         editingText = false
         texts = texts.filter { it.text.isNotBlank() }
+        // A box added and left empty is gone again: so is its undo step.
+        history.forgetIfBackTo(state())
+        canUndo = history.canUndo
         if (texts.none { it.id == selectedText }) selectedText = -1
     }
 
@@ -339,17 +397,17 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setFraming(index: Int, framing: Framing) {
         if (index !in clips.indices) return
-        clips = clips.mapIndexed { i, c -> if (i == index) c.copy(framing = framing) else c }
+        edit { clips = clips.mapIndexed { i, c -> if (i == index) c.copy(framing = framing) else c } }
     }
 
     fun setVolume(index: Int, volume: Float, muted: Boolean) {
         if (index !in clips.indices) return
-        clips = clips.mapIndexed { i, c -> if (i == index) c.copy(volume = volume.coerceIn(0f, 2f), muted = muted) else c }
+        edit("volume-$index") { clips = clips.mapIndexed { i, c -> if (i == index) c.copy(volume = volume.coerceIn(0f, 2f), muted = muted) else c } }
     }
 
     fun volumeToAll(from: Int) {
         val c = clips.getOrNull(from) ?: return
-        clips = clips.map { it.copy(volume = c.volume, muted = c.muted) }
+        edit { clips = clips.map { it.copy(volume = c.volume, muted = c.muted) } }
     }
 
     /**
@@ -385,21 +443,21 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     /** Long-press drag on the timeline: clip [from] goes to position [to]. */
     fun moveClip(from: Int, to: Int) {
         if (from !in clips.indices || to !in clips.indices) return
-        set(Timeline.move(clips, from, to), positionMs)
+        edit { set(Timeline.move(clips, from, to), positionMs) }
         selected = to
     }
 
     fun trimSelected(startMs: Long, endMs: Long) {
         val index = selected
         if (index !in clips.indices) return
-        set(Timeline.trim(clips, index, startMs, endMs), Timeline.startOf(clips, index))
+        edit { set(Timeline.trim(clips, index, startMs, endMs), Timeline.startOf(clips, index)) }
     }
 
     /** Splits at the playhead. False when it's too close to a cut. */
     fun splitAtPlayhead(): Boolean {
         val at = positionMs
         val before = clips.size
-        set(Timeline.split(clips, at, nextId++), at)
+        edit { set(Timeline.split(clips, at, nextId++), at) }
         if (clips.size == before) return false
         selected = Timeline.locate(clips, at)?.index ?: selected
         return true
@@ -408,7 +466,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteSelected() {
         val index = selected
         if (index !in clips.indices) return
-        set(Timeline.remove(clips, index), Timeline.startOf(clips, index))
+        edit { set(Timeline.remove(clips, index), Timeline.startOf(clips, index)) }
         selected = index.coerceAtMost(clips.lastIndex)
     }
 
@@ -478,7 +536,43 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshDrafts() {
         viewModelScope.launch {
             drafts = withContext(Dispatchers.IO) { DraftStore.list(getApplication()) }
+            templates = withContext(Dispatchers.IO) { TemplateStore.list(getApplication()) }
         }
+    }
+
+    /** Keeps [d]'s text boxes and caption style (not its clips or caption words) as a template. */
+    fun saveTemplate(d: Draft, name: String) {
+        viewModelScope.launch {
+            val t = Template(UUID.randomUUID().toString(), name.ifBlank { d.name }, System.currentTimeMillis(), d.texts, d.captionStyle)
+            withContext(Dispatchers.IO) { TemplateStore.save(getApplication(), t) }
+            refreshDrafts()
+        }
+    }
+
+    fun renameTemplate(t: Template, name: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { TemplateStore.save(getApplication(), t.copy(name = name.ifBlank { t.name })) }
+            refreshDrafts()
+        }
+    }
+
+    fun deleteTemplate(t: Template) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { TemplateStore.delete(getApplication(), t.id) }
+            refreshDrafts()
+        }
+    }
+
+    /**
+     * A new draft with [t]'s text boxes and caption style, waiting for clips. The boxes are
+     * fitted to the video once the clips are in.
+     */
+    fun newFromTemplate(t: Template) {
+        newDraft()
+        draftName = t.name + " · " + SimpleDateFormat("d MMM", Locale.getDefault()).format(Date())
+        texts = t.texts
+        captionStyle = t.captionStyle
+        nextId = (t.texts.maxOfOrNull { it.id } ?: 0L) + 1
     }
 
     /** Starts a fresh draft, named after now. */
@@ -649,7 +743,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 val firstId = nextId
-                captions = Captions.fit(Captions.chunk(words, captionStyle.perLine, firstId), totalMs)
+                edit { captions = Captions.fit(Captions.chunk(words, captionStyle.perLine, firstId), totalMs) }
                 nextId = firstId + captions.size + 1
                 listening = Listening.Idle
                 selectCaptions()
@@ -672,18 +766,18 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteCaptions() {
-        captions = emptyList()
+        edit { captions = emptyList() }
         clearCaptionSelection()
     }
 
     fun retypeCaption(id: Long, text: String) {
-        captions = Captions.retype(captions, id, text)
+        edit("retype-$id") { captions = Captions.retype(captions, id, text) }
     }
 
     /** Splits line [id] before word [at]. False when that's its first or past its last word. */
     fun splitCaption(id: Long, at: Int): Boolean {
         val before = captions.size
-        captions = Captions.split(captions, id, at, nextId++)
+        edit { captions = Captions.split(captions, id, at, nextId++) }
         return captions.size != before
     }
 
@@ -692,15 +786,15 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val i = captions.indexOfFirst { it.id == id }
         if (i <= 0) return id
         val prev = captions[i - 1].id
-        captions = Captions.mergeUp(captions, id)
+        edit { captions = Captions.mergeUp(captions, id) }
         return prev
     }
 
     fun trimCaption(id: Long, startMs: Long, endMs: Long) {
-        captions = Captions.trim(captions, id, startMs, endMs, totalMs)
+        edit { captions = Captions.trim(captions, id, startMs, endMs, totalMs) }
     }
 
-    fun changeCaptionStyle(style: CaptionStyle) {
+    fun changeCaptionStyle(style: CaptionStyle) = edit {
         val old = captionStyle
         captionStyle = style
         if (style.perLine != old.perLine) {
@@ -715,6 +809,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun closeCaptionSheet() {
         captionSheet = CaptionSheet.None
         captions = captions.filter { it.words.isNotEmpty() }
+        history.forgetIfBackTo(state())
+        canUndo = history.canUndo
         if (captions.isEmpty()) {
             captionsSelected = false
             selectedCaption = -1
