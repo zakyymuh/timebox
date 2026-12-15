@@ -39,10 +39,10 @@ object CaptionRender {
     private fun draw(context: Context, caption: Caption, lit: Int, style: CaptionStyle): Bitmap {
         val textSize = style.size * ExportSpec.HEIGHT
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = TextRender.typeface(context, style.font)
+            typeface = TextRender.typeface(context, style.font, style.weight)
             this.textSize = textSize
             color = style.color.toInt()
-            fontVariationSettings = TextRender.weight(style.font)
+            fontVariationSettings = TextRender.weight(style.font, style.weight)
             if (!style.box) setShadowLayer(textSize * 0.14f, 0f, textSize * 0.05f, Color.argb(170, 0, 0, 0))
         }
         val text = caption.text

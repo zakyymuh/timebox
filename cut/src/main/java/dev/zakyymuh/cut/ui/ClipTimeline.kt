@@ -9,6 +9,9 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -62,6 +65,9 @@ private val TEXT_SEL = Color(0xFFDCD2FF)
 private val TEXT_INK = Color(0xFF4A2FB8)
 private val TEXT_ACCENT = Color(0xFF7A5AF8)
 private val LANE_STEP = 34.dp
+/** Edge scrolling while carrying: how wide the edge zones are, and the top speed. */
+private val EDGE = 56.dp
+private val EDGE_SPEED = 700.dp
 private val CAP_BG = Color(0xFFD1FADF)
 private val CAP_SEL = Color(0xFFB5F0CB)
 private val CAP_INK = Color(0xFF05603A)
@@ -116,6 +122,44 @@ fun ClipTimeline(
     val textList by rememberUpdatedState(texts)
     val chosenText by rememberUpdatedState(selectedText)
     var draggingText by remember { mutableLongStateOf(-1L) }
+    // The finger during a long-press drag, and the timeline's width, for edge scrolling.
+    var fingerX by remember { mutableFloatStateOf(0f) }
+    var widthPx by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val positionNowForScroll by rememberUpdatedState(position)
+    val scrubNow by rememberUpdatedState(onScrubBy)
+    // A dragged clip or text near an edge scrolls the timeline, faster nearer the edge, and
+    // stays under the finger.
+    val carrying = dragging >= 0 || draggingText >= 0
+    LaunchedEffect(carrying) {
+        if (!carrying) return@LaunchedEffect
+        var last = 0L
+        var owedMs = 0f
+        while (true) {
+            withFrameNanos { now ->
+                val dt = if (last == 0L) 0f else (now - last) / 1_000_000_000f
+                last = now
+                val edge = with(density) { EDGE.toPx() }
+                val depth = when {
+                    fingerX < edge -> -(edge - fingerX) / edge
+                    fingerX > widthPx - edge -> (fingerX - (widthPx - edge)) / edge
+                    else -> 0f
+                }.coerceIn(-1f, 1f)
+                if (depth == 0f || dt == 0f) {
+                    owedMs = 0f
+                    return@withFrameNanos
+                }
+                val pxPerMs = with(density) { SECOND.toPx() } * zoomRef[0] / 1000f
+                owedMs += depth * with(density) { EDGE_SPEED.toPx() } * dt / pxPerMs
+                val step = owedMs.toLong()
+                if (step == 0L) return@withFrameNanos
+                owedMs -= step
+                val before = positionNowForScroll()
+                scrubNow(step)
+                dragX += (positionNowForScroll() - before) * pxPerMs
+            }
+        }
+    }
     var textTrimEdge by remember { mutableIntStateOf(-1) }
     var capTrimEdge by remember { mutableIntStateOf(-1) }
     val capList by rememberUpdatedState(captions)
@@ -184,6 +228,8 @@ fun ClipTimeline(
                 detectDragGesturesAfterLongPress(
                     onDragStart = { at ->
                         startX = at.x
+                        fingerX = at.x
+                        widthPx = size.width.toFloat()
                         dragX = 0f
                         val lane = laneAt(at.y, this)
                         if (lane == Lane.Captions) {
@@ -201,6 +247,7 @@ fun ClipTimeline(
                     onDrag = { change, amount ->
                         change.consume()
                         dragX += amount.x
+                        fingerX = change.position.x
                     },
                     onDragEnd = {
                         if (draggingText >= 0) {
@@ -212,7 +259,8 @@ fun ClipTimeline(
                             dragX = 0f
                         }
                         val from = dragging
-                        val to = indexAt(startX + dragX)
+                        // Where the finger is now, on the timeline as it is now (it may have scrolled).
+                        val to = indexAt(fingerX)
                         dragging = -1
                         dragX = 0f
                         if (from >= 0 && to != null && to != from) onMove(from, to)

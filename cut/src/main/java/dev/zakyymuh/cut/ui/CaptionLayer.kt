@@ -261,16 +261,13 @@ fun CaptionStyleSheet(editor: EditorViewModel) {
         editor.changeCaptionStyle(change(editor.captionStyle))
     SheetCard {
         SheetHeader("Caption style", null, editor::closeCaptionSheet)
+        FontRow(st.font, st.weight) { f -> set { it.copy(font = f) } }
         Row(
-            Modifier.horizontalScroll(rememberScrollState()),
+            Modifier.padding(top = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            FONTS.forEachIndexed { i, family ->
-                Option(st.font == i, onClick = { set { it.copy(font = i) } }) {
-                    Text("Aa", fontFamily = family, fontSize = if (i == 1 || i == 3) 20.sp else 16.sp, color = INK)
-                }
-            }
+            WeightPicker(st.font, st.weight) { w -> set { it.copy(weight = w) } }
             Box(Modifier.width(1.dp).height(26.dp).background(Color(0xFFD5D7DB)))
             Option(st.box, fill = INK, onClick = { set { it.copy(box = !it.box) } }) {
                 Text("A", fontWeight = FontWeight.ExtraBold, color = Color.White)

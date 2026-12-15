@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
@@ -210,11 +211,13 @@ fun EditorScreen(
                     .background(Fresh.Card)
                     .padding(horizontal = 4.dp, vertical = 6.dp),
             ) {
+                // Undo is always first, in every bar.
+                NavItem(Icons.AutoMirrored.Rounded.Undo, "Undo", editor.canUndo) { editor.undo() }
                 if (editor.captionsSelected) {
                     NavItem(Icons.AutoMirrored.Rounded.ArrowBack, "Clips", true) { editor.clearCaptionSelection() }
                     NavItem(Icons.Rounded.Edit, "Edit", true) { editor.pause(); editor.captionSheet = CaptionSheet.Edit }
                     NavItem(Icons.Rounded.Palette, "Style", true) { editor.captionSheet = CaptionSheet.Style }
-                    NavItem(Icons.Rounded.Refresh, "Redo", true) { editor.generateCaptions() }
+                    NavItem(Icons.Rounded.Refresh, "Listen", true) { editor.generateCaptions() }
                     NavItem(Icons.Rounded.Delete, "Delete", true) { editor.deleteCaptions() }
                     return@Row
                 }
@@ -248,7 +251,10 @@ fun EditorScreen(
                 muted = volumeClip.muted,
                 onChange = { v, m -> editor.setVolume(volumeFor, v, m) },
                 onAll = { editor.volumeToAll(volumeFor) },
-                onDone = { volumeFor = -1 },
+                onDone = {
+                    volumeFor = -1
+                    editor.endEditSession()
+                },
             )
         }
 

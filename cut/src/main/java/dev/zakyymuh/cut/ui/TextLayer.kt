@@ -33,7 +33,21 @@ import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import dev.zakyymuh.timebox.core.cut.Fonts
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlin.math.abs
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -69,6 +83,7 @@ import kotlin.math.roundToInt
 /**
  * The text boxes showing at the playhead, drawn over the 9:16 preview from the same bitmaps
  * the export uses. Drag to move, pinch to resize, tap to select, double-tap to edit.
+ * A dragged box snaps to the frame's centre lines, with a guide line and a tick.
  */
 @Composable
 fun TextLayer(editor: EditorViewModel, modifier: Modifier = Modifier) {
@@ -78,6 +93,11 @@ fun TextLayer(editor: EditorViewModel, modifier: Modifier = Modifier) {
         val wPx = with(density) { maxWidth.toPx() }
         val hPx = with(density) { maxHeight.toPx() }
         val k = wPx / ExportSpec.WIDTH
+        val haptics = LocalHapticFeedback.current
+        // The centre lines a dragged box is snapped to right now.
+        var guideV by remember { mutableStateOf(false) }
+        var guideH by remember { mutableStateOf(false) }
+        val snapPx = with(density) { SNAP.toPx() }
         // Derived, so playback only recomposes this when a box appears or goes.
         val showing by remember(editor) {
             derivedStateOf { editor.texts.filter { it.showsAt(editor.positionMs) || it.id == editor.selectedText && editor.editingText } }
@@ -91,11 +111,28 @@ fun TextLayer(editor: EditorViewModel, modifier: Modifier = Modifier) {
             val cy = box.y * hPx
             val selected = box.id == editor.selectedText
             val current by rememberUpdatedState(box)
+            // Where the finger has taken the box, before snapping.
+            val raw = remember(box.id) { floatArrayOf(box.x, box.y) }
             Box(
                 Modifier
                     .offset { IntOffset((cx - bw / 2).roundToInt(), (cy - bh / 2).roundToInt()) }
                     .requiredSize(with(density) { bw.toDp() }, with(density) { bh.toDp() })
                     .then(if (selected) Modifier.border(BorderStroke(1.5.dp, Color.White), RoundedCornerShape(4.dp)) else Modifier)
+                    // Watches each touch: a new drag starts from where the box is, as a new undo step.
+                    .pointerInput(box.id) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            raw[0] = current.x
+                            raw[1] = current.y
+                            editor.endEditSession()
+                            do {
+                                val event = awaitPointerEvent(PointerEventPass.Final)
+                            } while (event.changes.any { it.pressed })
+                            guideV = false
+                            guideH = false
+                            editor.endEditSession()
+                        }
+                    }
                     .pointerInput(box.id) {
                         detectTapGestures(
                             onTap = { editor.selectText(box.id) },
@@ -108,10 +145,17 @@ fun TextLayer(editor: EditorViewModel, modifier: Modifier = Modifier) {
                     .pointerInput(box.id) {
                         detectTransformGestures { _, pan, zoom, _ ->
                             editor.selectText(box.id)
-                            editor.updateText(box.id) {
+                            raw[0] += pan.x / wPx
+                            raw[1] += pan.y / hPx
+                            val onV = abs(raw[0] - 0.5f) * wPx < snapPx
+                            val onH = abs(raw[1] - 0.5f) * hPx < snapPx
+                            if (onV && !guideV || onH && !guideH) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            guideV = onV
+                            guideH = onH
+                            editor.updateText(box.id, key = "drag-${box.id}") {
                                 it.copy(
-                                    x = current.x + pan.x / wPx,
-                                    y = current.y + pan.y / hPx,
+                                    x = if (onV) 0.5f else raw[0],
+                                    y = if (onH) 0.5f else raw[1],
                                     size = current.size * zoom,
                                 )
                             }
@@ -127,17 +171,23 @@ fun TextLayer(editor: EditorViewModel, modifier: Modifier = Modifier) {
                 }
                 Corner(Icons.Rounded.OpenInFull, "Resize", IntOffset((cx + bw / 2).roundToInt(), (cy + bh / 2).roundToInt())) {
                     Modifier.pointerInput(box.id) {
-                        detectDragGestures { change, drag ->
+                        detectDragGestures(onDragStart = { editor.endEditSession() }, onDragEnd = { editor.endEditSession() }) { change, drag ->
                             change.consume()
                             val grow = 1f + (drag.x + drag.y) / (bw + bh).coerceAtLeast(1f)
-                            editor.updateText(box.id) { it.copy(size = current.size * grow) }
+                            editor.updateText(box.id, key = "resize-${box.id}") { it.copy(size = current.size * grow) }
                         }
                     }
                 }
             }
         }
+        if (guideV) Box(Modifier.align(Alignment.Center).fillMaxHeight().width(1.dp).background(GUIDE))
+        if (guideH) Box(Modifier.align(Alignment.Center).fillMaxWidth().height(1.dp).background(GUIDE))
     }
 }
+
+/** How close (to the centre line) a dragged box has to come to snap onto it. */
+private val SNAP = 10.dp
+private val GUIDE = Color(0xFFFDE047)
 
 @Composable
 private fun Corner(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, at: IntOffset, action: () -> Modifier) {
@@ -153,13 +203,64 @@ private fun Corner(icon: androidx.compose.ui.graphics.vector.ImageVector, label:
     ) { Icon(icon, label, tint = Color(0xFF2A2C31), modifier = Modifier.size(13.dp)) }
 }
 
-/** The four bundled fonts, for the "Aa" buttons. */
-internal val FONTS = listOf(
-    FontFamily(Font(dev.zakyymuh.timebox.shared.R.font.inter_regular, FontWeight.ExtraBold)),
-    FontFamily(Font(R.font.bebas_neue)),
-    FontFamily(Font(R.font.playfair_italic, FontWeight.Bold, FontStyle.Italic)),
-    FontFamily(Font(R.font.caveat, FontWeight.Bold)),
-)
+/**
+ * "Aa" in [font] at [weight], drawn with the same typeface and weight as the export, so the
+ * button shows exactly what you'll get.
+ */
+@Composable
+internal fun FontSample(font: Int, weight: Int, color: Color = Color(0xFF2A2C31)) {
+    val context = LocalContext.current
+    val paint = remember(font, weight, color) {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = TextRender.typeface(context, font, weight)
+            fontVariationSettings = TextRender.weight(font, weight)
+            this.color = color.toArgb()
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+    }
+    Canvas(Modifier.size(34.dp)) {
+        paint.textSize = (if (font == Fonts.BEBAS || font == Fonts.CAVEAT || font == Fonts.OSWALD) 20.sp else 17.sp).toPx()
+        val baseline = size.height / 2f - (paint.ascent() + paint.descent()) / 2f
+        drawIntoCanvas { it.nativeCanvas.drawText("Aa", size.width / 2f, baseline, paint) }
+    }
+}
+
+/** The seven fonts, in their display order. */
+@Composable
+internal fun FontRow(chosen: Int, weight: Int, onPick: (Int) -> Unit) {
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Fonts.ORDER.forEach { f ->
+            Option(chosen == f, onClick = { onPick(f) }) { FontSample(f, if (Fonts.hasWeights(f)) weight else 0) }
+        }
+    }
+}
+
+/** Regular, Medium, Bold; greyed out for a font with one weight. */
+@Composable
+internal fun WeightPicker(font: Int, chosen: Int, onPick: (Int) -> Unit) {
+    val on = Fonts.hasWeights(font)
+    Row(
+        Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White).padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.Bold).forEachIndexed { i, w ->
+            val picked = on && chosen == i
+            Box(
+                Modifier
+                    .size(40.dp, 34.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (picked) Fresh.Pastel else Color.Transparent)
+                    .clickable(enabled = on) { onPick(i) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("B", fontWeight = w, fontSize = 16.sp, color = if (!on) Fresh.InkSoft.copy(alpha = 0.4f) else if (picked) Fresh.Green else Color(0xFF2A2C31))
+            }
+        }
+    }
+}
 
 internal val COLORS = listOf(0xFFFFFFFF, 0xFF111111, 0xFFFF5A36, 0xFFFDB022, 0xFF6CC24A, 0xFF5B8DEF, 0xFFE879F9)
 
@@ -168,7 +269,6 @@ internal val COLORS = listOf(0xFFFFFFFF, 0xFF111111, 0xFFFF5A36, 0xFFFDB022, 0xF
 fun TextSheet(editor: EditorViewModel, box: TextBox) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(box.id) { runCatching { focus.requestFocus() } }
-    val fonts = FONTS
     Column(
         Modifier
             .fillMaxWidth()
@@ -197,17 +297,17 @@ fun TextSheet(editor: EditorViewModel, box: TextBox) {
                 inner()
             },
         )
-        // Row 1: fonts | backgrounds.
+        // Row 1: the seven fonts.
+        Box(Modifier.padding(top = 14.dp)) {
+            FontRow(box.font, box.weight) { f -> editor.updateText(box.id) { it.copy(font = f) } }
+        }
+        // Row 2: weight | backgrounds.
         Row(
-            Modifier.padding(top = 14.dp).horizontalScroll(rememberScrollState()),
+            Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            fonts.forEachIndexed { i, family ->
-                Option(box.font == i, onClick = { editor.updateText(box.id) { it.copy(font = i) } }) {
-                    Text("Aa", fontFamily = family, fontSize = if (i == 1 || i == 3) 20.sp else 16.sp, color = Color(0xFF2A2C31))
-                }
-            }
+            WeightPicker(box.font, box.weight) { w -> editor.updateText(box.id) { it.copy(weight = w) } }
             Box(Modifier.width(1.dp).height(26.dp).background(Color(0xFFD5D7DB)))
             Option(box.background == 0, onClick = { editor.updateText(box.id) { it.copy(background = 0) } }) {
                 Text("A", fontWeight = FontWeight.ExtraBold, color = Color(0xFF2A2C31))
@@ -224,7 +324,7 @@ fun TextSheet(editor: EditorViewModel, box: TextBox) {
                 )
             }
         }
-        // Row 2: colours.
+        // Row 3: colours.
         Row(
             Modifier.padding(top = 12.dp, bottom = 4.dp).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(10.dp),

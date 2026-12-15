@@ -59,28 +59,17 @@ object DraftStore {
                 .put("turns", c.framing.quarterTurns).put("angle", c.framing.angle.toDouble())
                 .put("zoom", c.framing.zoom.toDouble()).put("panX", c.framing.panX.toDouble()).put("panY", c.framing.panY.toDouble())
         }))
-        .put("texts", JSONArray(d.texts.map { t ->
-            JSONObject()
-                .put("id", t.id).put("text", t.text).put("startMs", t.startMs).put("endMs", t.endMs)
-                .put("x", t.x.toDouble()).put("y", t.y.toDouble()).put("size", t.size.toDouble())
-                .put("font", t.font).put("color", t.color).put("background", t.background)
-        }))
+        .put("texts", JSONStore.encodeTexts(d.texts))
         .put("captions", JSONArray(d.captions.map { c ->
             JSONObject()
                 .put("id", c.id).put("startMs", c.startMs).put("endMs", c.endMs)
                 .put("words", JSONArray(c.words.map { w -> JSONArray().put(w.text).put(w.startMs).put(w.endMs) }))
         }))
-        .put("captionStyle", d.captionStyle.let { st ->
-            JSONObject()
-                .put("font", st.font).put("box", st.box).put("color", st.color).put("highlight", st.highlight)
-                .put("highlightOn", st.highlightOn).put("position", st.position).put("perLine", st.perLine)
-        })
+        .put("captionStyle", JSONStore.encodeStyle(d.captionStyle))
 
     private fun decode(o: JSONObject): Draft {
         val clips = o.optJSONArray("clips") ?: JSONArray()
-        val texts = o.optJSONArray("texts") ?: JSONArray()
         val captions = o.optJSONArray("captions") ?: JSONArray()
-        val st = o.optJSONObject("captionStyle") ?: JSONObject()
         return Draft(
             id = o.getString("id"),
             name = o.optString("name"),
@@ -108,21 +97,7 @@ object DraftStore {
                     muted = c.optBoolean("muted"),
                 )
             },
-            texts = (0 until texts.length()).map { i ->
-                val t = texts.getJSONObject(i)
-                TextBox(
-                    id = t.getLong("id"),
-                    text = t.optString("text"),
-                    startMs = t.getLong("startMs"),
-                    endMs = t.getLong("endMs"),
-                    x = t.optDouble("x", 0.5).toFloat(),
-                    y = t.optDouble("y", 0.4).toFloat(),
-                    size = t.optDouble("size", 0.045).toFloat(),
-                    font = t.optInt("font"),
-                    color = t.optLong("color", 0xFFFFFFFF),
-                    background = t.optInt("background"),
-                )
-            },
+            texts = JSONStore.decodeTexts(o.optJSONArray("texts")),
             captions = (0 until captions.length()).map { i ->
                 val c = captions.getJSONObject(i)
                 val words = c.optJSONArray("words") ?: JSONArray()
@@ -136,15 +111,95 @@ object DraftStore {
                     endMs = c.getLong("endMs"),
                 )
             },
-            captionStyle = CaptionStyle(
-                font = st.optInt("font", 0),
-                box = st.optBoolean("box", false),
-                color = st.optLong("color", 0xFFFFFFFF),
-                highlight = st.optLong("highlight", 0xFFFDE047),
-                highlightOn = st.optBoolean("highlightOn", true),
-                position = st.optInt("position", 2),
-                perLine = st.optInt("perLine", 1),
-            ),
+            captionStyle = JSONStore.decodeStyle(o.optJSONObject("captionStyle") ?: JSONObject()),
         )
     }
+}
+
+/** The JSON for the parts drafts and templates share. */
+internal object JSONStore {
+    fun encodeTexts(texts: List<TextBox>) = JSONArray(texts.map { t ->
+        JSONObject()
+            .put("id", t.id).put("text", t.text).put("startMs", t.startMs).put("endMs", t.endMs)
+            .put("x", t.x.toDouble()).put("y", t.y.toDouble()).put("size", t.size.toDouble())
+            .put("font", t.font).put("weight", t.weight).put("color", t.color).put("background", t.background)
+    })
+
+    fun encodeStyle(st: CaptionStyle): JSONObject = JSONObject()
+        .put("font", st.font).put("weight", st.weight).put("box", st.box).put("color", st.color).put("highlight", st.highlight)
+        .put("highlightOn", st.highlightOn).put("position", st.position).put("perLine", st.perLine)
+
+    fun decodeTexts(texts: JSONArray?): List<TextBox> =
+        if (texts == null) emptyList() else (0 until texts.length()).map { i ->
+            val t = texts.getJSONObject(i)
+            TextBox(
+                id = t.getLong("id"),
+                text = t.optString("text"),
+                startMs = t.getLong("startMs"),
+                endMs = t.getLong("endMs"),
+                x = t.optDouble("x", 0.5).toFloat(),
+                y = t.optDouble("y", 0.4).toFloat(),
+                size = t.optDouble("size", 0.045).toFloat(),
+                font = t.optInt("font"),
+                // Before weights, every text was drawn bold.
+                weight = t.optInt("weight", 2),
+                color = t.optLong("color", 0xFFFFFFFF),
+                background = t.optInt("background"),
+            )
+        }
+
+    fun decodeStyle(st: JSONObject): CaptionStyle = CaptionStyle(
+        font = st.optInt("font", 0),
+        weight = st.optInt("weight", 2),
+        box = st.optBoolean("box", false),
+        color = st.optLong("color", 0xFFFFFFFF),
+        highlight = st.optLong("highlight", 0xFFFDE047),
+        highlightOn = st.optBoolean("highlightOn", true),
+        position = st.optInt("position", 2),
+        perLine = st.optInt("perLine", 1),
+    )
+}
+
+/** Text boxes and a caption style, saved from a draft to start new videos with. */
+data class Template(
+    val id: String,
+    val name: String,
+    val createdAt: Long,
+    val texts: List<TextBox>,
+    val captionStyle: CaptionStyle,
+)
+
+/** Templates as JSON files in app storage, one file each. */
+object TemplateStore {
+    private fun dir(context: Context) = File(context.filesDir, "templates").apply { mkdirs() }
+    private fun file(context: Context, id: String) = File(dir(context), "$id.json")
+
+    fun list(context: Context): List<Template> =
+        dir(context).listFiles { f -> f.extension == "json" }.orEmpty()
+            .mapNotNull { runCatching { decode(JSONObject(it.readText())) }.getOrNull() }
+            .sortedByDescending { it.createdAt }
+
+    fun save(context: Context, t: Template) {
+        val tmp = File(dir(context), "${t.id}.tmp")
+        tmp.writeText(
+            JSONObject()
+                .put("id", t.id).put("name", t.name).put("createdAt", t.createdAt)
+                .put("texts", JSONStore.encodeTexts(t.texts))
+                .put("captionStyle", JSONStore.encodeStyle(t.captionStyle))
+                .toString(),
+        )
+        tmp.renameTo(file(context, t.id))
+    }
+
+    fun delete(context: Context, id: String) {
+        file(context, id).delete()
+    }
+
+    private fun decode(o: JSONObject) = Template(
+        id = o.getString("id"),
+        name = o.optString("name"),
+        createdAt = o.optLong("createdAt"),
+        texts = JSONStore.decodeTexts(o.optJSONArray("texts")),
+        captionStyle = JSONStore.decodeStyle(o.optJSONObject("captionStyle") ?: JSONObject()),
+    )
 }
