@@ -19,8 +19,6 @@ import androidx.media3.common.Player
 import android.view.Choreographer
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.ExoPlayer
 import dev.zakyymuh.cut.ui.frameKey
 import dev.zakyymuh.timebox.core.cut.Caption
 import dev.zakyymuh.timebox.core.cut.CaptionStyle
@@ -62,20 +60,22 @@ enum class CaptionSheet { None, Edit, Style }
  * Every list change goes through [Timeline], then reloads the preview at the same spot.
  */
 class EditorViewModel(app: Application) : AndroidViewModel(app) {
-    val player: ExoPlayer = ExoPlayer.Builder(app)
-        // Start playing after half a second of buffer instead of 2.5 s, so play after a seek
-        // or a cut starts sooner.
-        .setLoadControl(
-            DefaultLoadControl.Builder()
-                .setBufferDurationsMs(
-                    DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
-                    DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
-                    500,
-                    1_000,
-                )
-                .build(),
-        )
-        .build()
+    private companion object {
+        const val SURFACE_KEY = "surfacePreview"
+    }
+
+    private val prefs = app.getSharedPreferences("cut", android.content.Context.MODE_PRIVATE)
+
+    /** Always there: the crop screen uses it whichever engine plays the editor's preview. */
+    private val classic = ClassicPreview(app)
+    private var surface: SurfacePreview? = null
+
+    /** What plays the editor's preview; long-press the CUT title to switch (see [PreviewEngine]). */
+    var engine by mutableStateOf<PreviewEngine>(classic)
+        private set
+    val player: Player get() = engine.player
+    /** The crop screen's player: always the classic one, which the screen frames itself. */
+    val cropPlayer: Player get() = classic.player
 
     /** While playing, the playhead moves every screen frame (not in 50 ms steps). */
     private val choreographer = Choreographer.getInstance()
@@ -219,30 +219,73 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 delay(100)
             }
         }
-        player.addListener(object : Player.Listener {
-            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
-                // Switch the framing now, not at the next 50 ms poll, so a cut doesn't jump.
-                val index = player.currentMediaItemIndex
-                playingIndex = index
-                if (index in clips.indices) positionMs = Timeline.startOf(clips, index) + player.currentPosition
-            }
+        classic.player.addListener(PlayerListener(classic.player))
+        if (prefs.getBoolean(SURFACE_KEY, false)) useEngine(surfacePreview())
+    }
 
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                playing = isPlaying
-                if (isPlaying && !ticking) {
-                    ticking = true
-                    choreographer.postFrameCallback(frameTick)
-                }
-            }
+    /** Follows [owner]; ignored while it isn't the one playing the preview (the crop screen's). */
+    private inner class PlayerListener(private val owner: Player) : Player.Listener {
+        override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+            // Switch the framing now, not at the next poll, so a cut doesn't jump.
+            if (owner === player) readPosition()
+        }
 
-            override fun onPlaybackStateChanged(state: Int) {
-                // Played to the end: the next play starts from the top.
-                if (state == Player.STATE_ENDED) {
-                    player.pause()
-                    seekTo(0)
-                }
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (owner !== player) return
+            playing = isPlaying
+            if (isPlaying && !ticking) {
+                ticking = true
+                choreographer.postFrameCallback(frameTick)
             }
-        })
+        }
+
+        override fun onPlaybackStateChanged(state: Int) {
+            // Played to the end: the next play starts from the top.
+            if (owner === player && state == Player.STATE_ENDED) {
+                player.pause()
+                seekTo(0)
+            }
+        }
+    }
+
+    private fun surfacePreview(): SurfacePreview =
+        surface ?: SurfacePreview(getApplication()).also {
+            it.player.addListener(PlayerListener(it.player))
+            surface = it
+        }
+
+    private fun useEngine(next: PreviewEngine) {
+        if (next === engine) return
+        engine.player.pause()
+        engine.clear()
+        engine = next
+        if (clips.isNotEmpty()) next.load(clips, positionMs)
+    }
+
+    /** Long-press on the title: the other preview engine. Returns whether the new one is on. */
+    fun switchPreview(): Boolean {
+        val toSurface = engine === classic
+        useEngine(if (toSurface) surfacePreview() else classic)
+        prefs.edit().putBoolean(SURFACE_KEY, toSurface).apply()
+        return toSurface
+    }
+
+    /** The crop screen frames the classic player itself; load it there when it isn't the engine. */
+    fun enterCrop(index: Int) {
+        player.pause()
+        if (engine !== classic) classic.load(clips, Timeline.startOf(clips, index.coerceIn(0, clips.lastIndex.coerceAtLeast(0))))
+    }
+
+    fun leaveCrop() {
+        if (engine !== classic) {
+            classic.player.pause()
+            classic.clear()
+        }
+    }
+
+    /** Puts the crop screen's player at the start of clip [index]. */
+    fun showClipForCrop(index: Int) {
+        if (index in clips.indices) classic.seek(clips, Timeline.startOf(clips, index))
     }
 
     fun addClips(uris: List<Uri>) {
@@ -265,8 +308,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clear() {
-        player.stop()
-        player.clearMediaItems()
+        engine.clear()
         clips = emptyList()
         texts = emptyList()
         captions = emptyList()
@@ -289,14 +331,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Where the player is, on the timeline; and that clip's own volume. */
     private fun readPosition() {
-        val index = player.currentMediaItemIndex
-        if (index !in clips.indices) return
-        positionMs = Timeline.startOf(clips, index) + player.currentPosition
+        val (ms, index) = engine.where(clips) ?: return
+        positionMs = ms
         playingIndex = index
-        // The preview tops out at 100%; the export goes to 200%.
-        val c = clips[index]
-        val volume = if (c.muted) 0f else c.volume.coerceAtMost(1f)
-        if (player.volume != volume) player.volume = volume
+        clips.getOrNull(index)?.let { engine.followVolume(it) }
     }
 
     fun togglePlay() {
@@ -307,9 +345,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun pause() = player.pause()
 
     fun seekTo(timelineMs: Long) {
-        val spot = Timeline.locate(clips, timelineMs) ?: return
-        player.seekTo(spot.index, spot.sourceMs - clips[spot.index].startMs)
-        positionMs = timelineMs.coerceIn(0, totalMs)
+        if (clips.isEmpty()) return
+        val at = timelineMs.coerceIn(0, totalMs)
+        engine.seek(clips, at)
+        positionMs = at
     }
 
     fun select(index: Int) {
@@ -398,16 +437,19 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun setFraming(index: Int, framing: Framing) {
         if (index !in clips.indices) return
         edit { clips = clips.mapIndexed { i, c -> if (i == index) c.copy(framing = framing) else c } }
+        engine.restyle(clips, positionMs)
     }
 
     fun setVolume(index: Int, volume: Float, muted: Boolean) {
         if (index !in clips.indices) return
         edit("volume-$index") { clips = clips.mapIndexed { i, c -> if (i == index) c.copy(volume = volume.coerceIn(0f, 2f), muted = muted) else c } }
+        engine.restyle(clips, positionMs)
     }
 
     fun volumeToAll(from: Int) {
         val c = clips.getOrNull(from) ?: return
         edit { clips = clips.map { it.copy(volume = c.volume, muted = c.muted) } }
+        engine.restyle(clips, positionMs)
     }
 
     /**
@@ -418,7 +460,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun scrubBy(deltaMs: Long) {
         if (!scrubbing) {
             scrubbing = true
-            player.setScrubbingModeEnabled(true)
+            engine.scrubbing(true)
         }
         player.pause()
         seekTo((positionMs + deltaMs).coerceIn(0, totalMs))
@@ -429,7 +471,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     fun endScrub() {
         if (!scrubbing) return
         scrubbing = false
-        player.setScrubbingModeEnabled(false)
+        engine.scrubbing(false)
     }
 
     /** One frame back (-1) or forward (+1), at the frame rate of the clip under the playhead. */
@@ -474,15 +516,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         clips = list
         texts = Texts.fit(texts, Timeline.totalMs(list))
         captions = Captions.fit(captions, Timeline.totalMs(list))
-        val spot = Timeline.locate(list, keepAtMs)
-        if (spot == null) {
-            player.stop()
-            player.clearMediaItems()
+        if (list.isEmpty()) {
+            engine.clear()
             positionMs = 0
             return
         }
-        player.setMediaItems(list.map { it.mediaItem() }, spot.index, spot.sourceMs - list[spot.index].startMs)
-        player.prepare()
+        engine.load(list, keepAtMs)
         positionMs = keepAtMs.coerceIn(0, Timeline.totalMs(list))
         loadFrames()
     }
@@ -820,6 +859,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         choreographer.removeFrameCallback(frameTick)
         exporter.cancel()
-        player.release()
+        classic.release()
+        surface?.release()
     }
 }

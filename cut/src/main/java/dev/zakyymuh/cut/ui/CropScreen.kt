@@ -110,7 +110,7 @@ fun FramedVideo(player: Player, clip: Clip?, framing: Framing, boxHeight: Dp, mo
 fun CropScreen(editor: EditorViewModel, clip: Clip, onCancel: () -> Unit, onDone: (Framing) -> Unit) {
     var framing by remember(clip.id) { mutableStateOf(clip.framing) }
     var rawAngle by remember(clip.id) { mutableFloatStateOf(clip.framing.angle) }
-    LaunchedEffect(clip.id) { editor.showClip(editor.clips.indexOfFirst { it.id == clip.id }) }
+    LaunchedEffect(clip.id) { editor.showClipForCrop(editor.clips.indexOfFirst { it.id == clip.id }) }
 
     Column(Modifier.fillMaxSize().background(Fresh.Page).safeDrawingPadding().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -133,7 +133,7 @@ fun CropScreen(editor: EditorViewModel, clip: Clip, onCancel: () -> Unit, onDone
             val boxPx = with(LocalDensity.current) { boxH.toPx() }
             val current by rememberUpdatedState(framing)
             FramedVideo(
-                editor.player,
+                editor.cropPlayer,
                 clip,
                 framing,
                 boxH,

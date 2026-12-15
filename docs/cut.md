@@ -139,3 +139,8 @@ Open the mockups in a browser. They are the spec for how each screen looks and b
   - **Snap to centre:** a dragged text box snaps to the frame's vertical and horizontal centre lines within 10 dp, with a yellow guide line and a haptic tick, and lets go when dragged past.
   - **Templates:** `TemplateStore` (JSON in `filesDir/templates`) keeps the text boxes and caption style of a draft. To save one: long-press a draft → Save as template. Long-press a template to Rename or Delete it. Tapping one runs `newFromTemplate` (named "<template> · d MMM"), then the picker, and the boxes are fitted to the new video's length.
   - **Home:** Drafts and Templates are horizontal rows of 96 dp 9:16 tiles. A template tile shows its first text, drawn as it'll look.
+- **SurfaceView preview (test, 2026-12-15):** two preview engines behind `PreviewEngine` (`Preview.kt`), switched by long-pressing the CUT title. The choice is remembered in the `cut` prefs under `surfacePreview`.
+  - `ClassicPreview`: ExoPlayer, with the UI framing the picture on a TextureView. This is what we had.
+  - `SurfacePreview`: Media3's `CompositionPlayer` plays the export's recipe (`clipEffects`, shared with `Exporter`) at 720×1280 onto a plain SurfaceView. Cuts switch framing on the exact frame, and volume above 100% can be heard. A framing or volume change rebuilds the recipe (`restyle`). The rounded corners are painted over, because a SurfaceView ignores clipping.
+  - The crop screen always uses the classic player (`cropPlayer`). In surface mode it's loaded on `enterCrop` and cleared on `leaveCrop`.
+  - **To decide:** keep whichever engine the user finds smoother, then delete the other one and the switch.

@@ -113,7 +113,7 @@ private fun CutApp() {
                 editor = editor,
                 onBack = { editor.leave(); screen = Screen.Home },
                 onAddClips = pickVideos,
-                onCrop = { editor.pause(); screen = Screen.Crop },
+                onCrop = { editor.enterCrop(editor.selected); screen = Screen.Crop },
             )
         }
         Screen.Crop -> {
@@ -122,12 +122,13 @@ private fun CutApp() {
             if (clip == null) {
                 screen = Screen.Editor
             } else {
-                BackHandler { screen = Screen.Editor }
+                BackHandler { editor.leaveCrop(); screen = Screen.Editor }
                 CropScreen(
                     editor = editor,
                     clip = clip,
-                    onCancel = { screen = Screen.Editor },
+                    onCancel = { editor.leaveCrop(); screen = Screen.Editor },
                     onDone = { framing ->
+                        editor.leaveCrop()
                         editor.setFraming(index, framing)
                         screen = Screen.Editor
                     },

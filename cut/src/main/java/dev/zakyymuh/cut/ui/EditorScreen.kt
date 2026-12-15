@@ -68,6 +68,15 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import dev.zakyymuh.cut.CaptionSheet
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.layout.ContentScale
+import androidx.media3.ui.compose.ContentFrame
+import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
 import dev.zakyymuh.cut.EditorViewModel
 import dev.zakyymuh.cut.ExportState
 import dev.zakyymuh.cut.Exporter
@@ -88,7 +97,7 @@ fun EditorScreen(
     Box(Modifier.fillMaxSize().background(Fresh.Page)) {
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                // Top bar.
+                // Top bar. Long-press the title to switch the preview engine (a test).
                 Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconCircle(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onBack)
                     Text(
@@ -98,7 +107,13 @@ fun EditorScreen(
                         fontSize = 22.sp,
                         modifier = Modifier
                             .padding(start = 14.dp)
-                            .weight(1f),
+                            .weight(1f)
+                            .pointerInput(Unit) {
+                                detectTapGestures(onLongPress = {
+                                    val surface = editor.switchPreview()
+                                    Toast.makeText(context, if (surface) "Preview: new (SurfaceView)" else "Preview: classic", Toast.LENGTH_SHORT).show()
+                                })
+                            },
                     )
                     IconCircle(
                         Icons.Rounded.IosShare,
@@ -122,7 +137,20 @@ fun EditorScreen(
                             .clickable { editor.togglePlay() },
                         contentAlignment = Alignment.Center,
                     ) {
-                        FramedVideo(editor.player, playing, playing?.framing ?: dev.zakyymuh.timebox.core.cut.Framing(), boxH, Modifier.fillMaxSize())
+                        if (editor.engine.framesVideo) {
+                            // The player already gives the framed 9:16 picture: show it as it is.
+                            ContentFrame(
+                                editor.player,
+                                Modifier.fillMaxSize(),
+                                surfaceType = SURFACE_TYPE_SURFACE_VIEW,
+                                contentScale = ContentScale.Fit,
+                                keepContentOnReset = true,
+                            )
+                            // A SurfaceView ignores the rounded clip; paint the corners over it.
+                            RoundCorners(20.dp, Fresh.Page)
+                        } else {
+                            FramedVideo(editor.player, playing, playing?.framing ?: dev.zakyymuh.timebox.core.cut.Framing(), boxH, Modifier.fillMaxSize())
+                        }
                         if (playing != null && playing.id in editor.missing) {
                             Text("This clip's video was deleted", color = Color.White, modifier = Modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(10.dp))
                         }
@@ -279,6 +307,20 @@ private fun PlayheadTime(editor: EditorViewModel, modifier: Modifier) {
         fontWeight = FontWeight.SemiBold,
         modifier = modifier,
     )
+}
+
+/** Fills the corners outside a [radius] rounded rectangle with [color]. */
+@Composable
+private fun RoundCorners(radius: Dp, color: Color) {
+    Canvas(Modifier.fillMaxSize()) {
+        val r = radius.toPx()
+        val corners = Path().apply {
+            fillType = PathFillType.EvenOdd
+            addRect(Rect(0f, 0f, size.width, size.height))
+            addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r)))
+        }
+        drawPath(corners, color)
+    }
 }
 
 /** A round icon button. */
