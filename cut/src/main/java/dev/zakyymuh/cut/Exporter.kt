@@ -71,7 +71,9 @@ class Exporter(private val context: Context) {
         cancel()
         output.delete()
         val fps = ExportSpec.frameRate(clips)
-        val items = clips.map { clip -> EditedMediaItem.Builder(clip.mediaItem()).setEffects(effects(clip, fps)).build() }
+        val items = clips.map { clip ->
+            EditedMediaItem.Builder(clip.mediaItem()).setEffects(clipEffects(clip, fps, ExportSpec.WIDTH, ExportSpec.HEIGHT)).build()
+        }
         // Forced audio track: a silent clip next to one with sound would otherwise fail.
         val sequence = EditedMediaItemSequence.Builder(items).experimentalSetForceAudioTrack(true).build()
         // Text boxes go on the joined video, so their times are times on the whole timeline.
@@ -125,22 +127,6 @@ class Exporter(private val context: Context) {
     fun cancel() {
         transformer?.cancel()
         transformer = null
-    }
-
-    private fun effects(clip: Clip, fps: Int): Effects {
-        val window = Frame.window(clip.width, clip.height, clip.framing)
-        val video = buildList<Effect> {
-            if (clip.frameRate > fps + 1) add(FrameDropEffect.createDefaultFrameDropEffect(fps.toFloat()))
-            // Rotate first (the frame grows to the rotated video's bounding box), then cut out
-            // the 9:16 window, then scale it to 1080×1920.
-            if (window.degrees % 360f != 0f) add(ScaleAndRotateTransformation.Builder().setRotationDegrees(window.degrees).build())
-            val (left, right, bottom, top) = Frame.cropNdc(window).toList()
-            add(Crop(left, right, bottom, top))
-            add(Presentation.createForWidthAndHeight(ExportSpec.WIDTH, ExportSpec.HEIGHT, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
-        }
-        val gain = if (clip.muted) 0f else clip.volume
-        val audio = if (gain == 1f) emptyList() else listOf(GainProcessor(DefaultGainProvider.Builder(gain).build()))
-        return Effects(audio, video)
     }
 
     private fun saveToGallery(): Uri {
@@ -230,6 +216,28 @@ private class CaptionOverlay(
 
     override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings =
         if (Captions.at(captions, presentationTimeUs / 1000)?.words?.isNotEmpty() == true) shown else hidden
+}
+
+/**
+ * One clip's effects, shared by the export and the new preview: turned and cut to its 9:16
+ * window, scaled to [width]×[height], and its volume. [fps] drops frames for the export; the
+ * preview passes null.
+ */
+@OptIn(UnstableApi::class)
+internal fun clipEffects(clip: Clip, fps: Int?, width: Int, height: Int): Effects {
+    val window = Frame.window(clip.width, clip.height, clip.framing)
+    val video = buildList<Effect> {
+        if (fps != null && clip.frameRate > fps + 1) add(FrameDropEffect.createDefaultFrameDropEffect(fps.toFloat()))
+        // Rotate first (the frame grows to the rotated video's bounding box), then cut out
+        // the 9:16 window, then scale it to the output size.
+        if (window.degrees % 360f != 0f) add(ScaleAndRotateTransformation.Builder().setRotationDegrees(window.degrees).build())
+        val (left, right, bottom, top) = Frame.cropNdc(window).toList()
+        add(Crop(left, right, bottom, top))
+        add(Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
+    }
+    val gain = if (clip.muted) 0f else clip.volume
+    val audio = if (gain == 1f) emptyList() else listOf(GainProcessor(DefaultGainProvider.Builder(gain).build()))
+    return Effects(audio, video)
 }
 
 /** The part of the source this clip plays. Shared by the preview and the export. */
