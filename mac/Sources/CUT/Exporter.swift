@@ -18,15 +18,16 @@ final class Exporter: @unchecked Sendable {
     private var cancelled = false
 
     /// Starts on a background queue; `onState` is called on the main queue.
-    func start(_ clips: [Clip], sources: [URL: Source], onState: @escaping (ExportState) -> Void) {
+    func start(_ edit: EditState, sources: [URL: Source], onState: @escaping (ExportState) -> Void) {
+        let clips = edit.clips
         let fps = ExportSpec.frameRate(clips)
         let size = CGSize(width: ExportSpec.width, height: ExportSpec.height)
         let main: (ExportState) -> Void = { s in DispatchQueue.main.async { onState(s) } }
         queue.async {
             do {
-                let (composition, video) = try Recipe.make(clips, sources: sources, size: size, fps: fps)
+                let recipe = try Recipe.make(clips, sources: sources, size: size, fps: fps)
                 let out = try Exporter.outputURL()
-                try self.run(composition, video, fps: fps, to: out, onState: main)
+                try self.run(recipe, edit, fps: fps, to: out, onState: main)
             } catch {
                 main(.failed(error.localizedDescription))
             }
@@ -41,8 +42,10 @@ final class Exporter: @unchecked Sendable {
         }
     }
 
-    private func run(_ composition: AVComposition, _ video: AVVideoComposition, fps: Int, to out: URL,
+    private func run(_ recipe: Recipe, _ edit: EditState, fps: Int, to out: URL,
                      onState: @escaping (ExportState) -> Void) throws {
+        let composition = recipe.composition
+        let video = recipe.video
         let reader = try AVAssetReader(asset: composition)
         let writer = try AVAssetWriter(outputURL: out, fileType: .mp4)
         self.reader = reader
@@ -51,7 +54,8 @@ final class Exporter: @unchecked Sendable {
 
         let videoOut = AVAssetReaderVideoCompositionOutput(
             videoTracks: composition.tracks(withMediaType: .video),
-            videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
+            // BGRA so text and captions can be drawn straight onto each frame.
+            videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
         videoOut.videoComposition = video
         reader.add(videoOut)
 
@@ -79,6 +83,7 @@ final class Exporter: @unchecked Sendable {
         var audioIn: AVAssetWriterInput?
         if !audioTracks.isEmpty {
             let o = AVAssetReaderAudioMixOutput(audioTracks: audioTracks, audioSettings: [AVFormatIDKey: kAudioFormatLinearPCM])
+            o.audioMix = recipe.audio
             reader.add(o)
             let i = AVAssetWriterInput(mediaType: .audio, outputSettings: [
                 AVFormatIDKey: kAudioFormatMPEG4AAC,
@@ -110,6 +115,7 @@ final class Exporter: @unchecked Sendable {
                 }
                 let t = CMSampleBufferGetPresentationTimeStamp(sample).seconds
                 if total > 0 { onState(.running(min(max(t / total, 0), 1))) }
+                Exporter.drawOverlay(on: sample, atMs: Int64((t * 1000).rounded()), edit)
                 videoIn.append(sample)
             }
         }
@@ -147,6 +153,21 @@ final class Exporter: @unchecked Sendable {
                 }
             }
         }
+    }
+
+    /// Text boxes and the caption line showing at `atMs`, drawn into the frame itself.
+    private static func drawOverlay(on sample: CMSampleBuffer, atMs: Int64, _ edit: EditState) {
+        let items = Overlay.items(at: atMs, texts: edit.texts, captions: edit.captions, style: edit.captionStyle)
+        guard !items.isEmpty, let buffer = CMSampleBufferGetImageBuffer(sample) else { return }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
+        guard let ctx = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: width, height: height,
+                                  bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
+                                  space: CGColorSpace(name: CGColorSpace.itur_709) ?? CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return }
+        Overlay.draw(items, into: ctx, size: CGSize(width: width, height: height))
     }
 
     /// ~/Movies/CUT/CUT_yyyyMMdd_HHmmss.mp4

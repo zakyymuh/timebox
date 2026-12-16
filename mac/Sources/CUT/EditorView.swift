@@ -3,40 +3,29 @@ import SwiftUI
 import UniformTypeIdentifiers
 import CutCore
 
-struct EditorView: View {
+/// The window: Home when no draft is open, else the editor.
+struct RootView: View {
     @Bindable var editor: Editor
     @State private var dropping = false
-    @State private var wheel: Any?
+    @State private var monitors: [Any] = []
 
     var body: some View {
-        VStack(spacing: 0) {
-            toolbar
-            if editor.clips.isEmpty {
-                empty
+        Group {
+            if editor.draftId == nil {
+                HomeView(editor: editor)
             } else {
-                PreviewView(player: editor.player)
-                    .aspectRatio(9 / 16, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
-                    .padding(.vertical, 14)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .onTapGesture { editor.togglePlay() }
-                transport
-                TimelineView(editor: editor)
-                    .frame(height: 104)
+                EditorView(editor: editor)
             }
         }
         .background(Palette.background)
         .foregroundStyle(Palette.ink)
         .overlay { if dropping { dropHint } }
-        .overlay { exportCard }
         .dropDestination(for: URL.self) { urls, _ in
             let videos = urls.filter(isVideo)
             editor.add(videos)
             return !videos.isEmpty
         } isTargeted: { dropping = $0 }
-        .fileImporter(isPresented: $editor.importing, allowedContentTypes: [.movie],
-                      allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $editor.importing, allowedContentTypes: [.movie], allowsMultipleSelection: true) { result in
             if case let .success(urls) = result { editor.add(urls) }
         }
         .alert("Something went wrong", isPresented: Binding(
@@ -46,26 +35,105 @@ struct EditorView: View {
         } message: {
             Text(editor.problem ?? "")
         }
-        .onAppear {
-            wheel = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [editor] e in
-                MainActor.assumeIsolated {
-                    guard editor.timelineHovered, !editor.clips.isEmpty else { return e }
-                    editor.scrollWheel(e)
-                    return nil
+        .onAppear(perform: watchInput)
+        .onDisappear { monitors.forEach(NSEvent.removeMonitor) }
+    }
+
+    private var dropHint: some View {
+        RoundedRectangle(cornerRadius: 14)
+            .strokeBorder(Palette.accent, style: StrokeStyle(lineWidth: 3, dash: [8, 6]))
+            .background(Palette.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+            .padding(10)
+            .allowsHitTesting(false)
+    }
+
+    /// Plain keys (no ⌘) and two-finger scrolling over the timeline. Not menu shortcuts, so they
+    /// never steal typing from a text field.
+    private func watchInput() {
+        let editor = editor
+        monitors.append(NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { e in
+            MainActor.assumeIsolated {
+                guard editor.timelineHovered, !editor.clips.isEmpty else { return e }
+                editor.scrollWheel(e)
+                return nil
+            }
+        } as Any)
+        monitors.append(NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+            MainActor.assumeIsolated {
+                if NSApp.keyWindow?.firstResponder is NSText { return e }
+                guard editor.draftId != nil, NSApp.keyWindow?.attachedSheet == nil,
+                      e.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return e }
+                let shift = e.modifierFlags.contains(.shift)
+                let second = Int(1000 / max(editor.frameMs, 1))
+                switch e.keyCode {
+                case 49: editor.togglePlay()
+                case 1: editor.split()
+                case 17: editor.addText()
+                case 51, 117: editor.delete()
+                case 123: editor.step(shift ? -second : -1)
+                case 124: editor.step(shift ? second : 1)
+                case 53:
+                    editor.select(nil)
+                    editor.selectText(nil)
+                    editor.captionsOpen = false
+                default: return e
+                }
+                return nil
+            }
+        } as Any)
+    }
+}
+
+struct EditorView: View {
+    @Bindable var editor: Editor
+
+    var body: some View {
+        VStack(spacing: 0) {
+            toolbar
+            HStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    if editor.clips.isEmpty {
+                        empty
+                    } else {
+                        StageView(editor: editor)
+                            .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+                            .padding(.vertical, 14)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        Transport(editor: editor)
+                    }
+                }
+                if !editor.clips.isEmpty {
+                    Divider()
+                    Inspector(editor: editor)
                 }
             }
+            if !editor.clips.isEmpty {
+                Divider()
+                TimelineView(editor: editor)
+                    .frame(height: TimelineView.height(editor))
+            }
         }
-        .onDisappear {
-            if let wheel { NSEvent.removeMonitor(wheel) }
-        }
+        .overlay { ExportCard(editor: editor) }
     }
 
     private var toolbar: some View {
         HStack(spacing: 6) {
-            Text("CUT").font(.system(size: 15, weight: .heavy)).padding(.trailing, 10)
+            Button { editor.close() } label: {
+                Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold)).frame(width: 26, height: 26)
+            }
+            .buttonStyle(.plain)
+            .help("Back to drafts")
+            TextField("Name", text: $editor.draftName)
+                .textFieldStyle(.plain)
+                .font(.system(size: 14, weight: .bold))
+                .frame(width: 170)
+            ToolButton("Undo", "arrow.uturn.backward") { editor.undo() }.disabled(!editor.canUndo)
+            Divider().frame(height: 20).padding(.horizontal, 4)
             ToolButton("Add clips", "plus") { editor.importing = true }
             ToolButton("Split", "scissors") { editor.split() }.disabled(editor.clips.isEmpty)
             ToolButton("Delete", "trash") { editor.delete() }.disabled(editor.clips.isEmpty)
+            ToolButton("Text", "textformat") { editor.addText() }.disabled(editor.clips.isEmpty)
+            ToolButton("Captions", "captions.bubble") { editor.openCaptions() }.disabled(editor.clips.isEmpty)
             if editor.loading > 0 {
                 ProgressView().controlSize(.small).padding(.leading, 8)
             }
@@ -81,12 +149,29 @@ struct EditorView: View {
             .disabled(!editor.canExport)
             .opacity(editor.canExport ? 1 : 0.4)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(Palette.surface)
     }
 
-    private var transport: some View {
+    private var empty: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "film.stack").font(.system(size: 42, weight: .light)).foregroundStyle(Palette.muted)
+            Text("Drop videos here").font(.system(size: 17, weight: .semibold))
+            Text("or").foregroundStyle(Palette.muted)
+            Button("Choose videos…") { editor.importing = true }
+                .controlSize(.large)
+            if editor.loading > 0 { ProgressView().controlSize(.small) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Play/pause, the time, and the timeline zoom.
+private struct Transport: View {
+    @Bindable var editor: Editor
+
+    var body: some View {
         HStack(spacing: 14) {
             Text(clock(editor.positionMs)).monospacedDigit()
             Button { editor.togglePlay() } label: {
@@ -114,29 +199,12 @@ struct EditorView: View {
             .padding(.bottom, 8)
         }
     }
+}
 
-    private var empty: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "film.stack").font(.system(size: 42, weight: .light)).foregroundStyle(Palette.muted)
-            Text("Drop videos here").font(.system(size: 17, weight: .semibold))
-            Text("or").foregroundStyle(Palette.muted)
-            Button("Choose videos…") { editor.importing = true }
-                .controlSize(.large)
-                .keyboardShortcut(.defaultAction)
-            if editor.loading > 0 { ProgressView().controlSize(.small) }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
+private struct ExportCard: View {
+    let editor: Editor
 
-    private var dropHint: some View {
-        RoundedRectangle(cornerRadius: 14)
-            .strokeBorder(Palette.accent, style: StrokeStyle(lineWidth: 3, dash: [8, 6]))
-            .background(Palette.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
-            .padding(10)
-            .allowsHitTesting(false)
-    }
-
-    @ViewBuilder private var exportCard: some View {
+    var body: some View {
         if editor.export != .idle {
             ZStack {
                 Color.black.opacity(0.25).ignoresSafeArea()
@@ -192,7 +260,7 @@ private struct ToolButton: View {
         Button(action: action) {
             Label(title, systemImage: icon)
                 .font(.system(size: 12, weight: .medium))
-                .padding(.horizontal, 10).padding(.vertical, 6)
+                .padding(.horizontal, 9).padding(.vertical, 6)
                 .background(Palette.background, in: RoundedRectangle(cornerRadius: 7))
                 .opacity(enabled ? 1 : 0.4)
         }
