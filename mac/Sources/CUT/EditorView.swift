@@ -1,0 +1,206 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+import CutCore
+
+struct EditorView: View {
+    @Bindable var editor: Editor
+    @State private var dropping = false
+    @State private var wheel: Any?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            toolbar
+            if editor.clips.isEmpty {
+                empty
+            } else {
+                PreviewView(player: editor.player)
+                    .aspectRatio(9 / 16, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+                    .padding(.vertical, 14)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .onTapGesture { editor.togglePlay() }
+                transport
+                TimelineView(editor: editor)
+                    .frame(height: 104)
+            }
+        }
+        .background(Palette.background)
+        .foregroundStyle(Palette.ink)
+        .overlay { if dropping { dropHint } }
+        .overlay { exportCard }
+        .dropDestination(for: URL.self) { urls, _ in
+            let videos = urls.filter(isVideo)
+            editor.add(videos)
+            return !videos.isEmpty
+        } isTargeted: { dropping = $0 }
+        .fileImporter(isPresented: $editor.importing, allowedContentTypes: [.movie],
+                      allowsMultipleSelection: true) { result in
+            if case let .success(urls) = result { editor.add(urls) }
+        }
+        .alert("Something went wrong", isPresented: Binding(
+            get: { editor.problem != nil }, set: { if !$0 { editor.problem = nil } }
+        )) {
+            Button("OK") { editor.problem = nil }
+        } message: {
+            Text(editor.problem ?? "")
+        }
+        .onAppear {
+            wheel = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [editor] e in
+                MainActor.assumeIsolated {
+                    guard editor.timelineHovered, !editor.clips.isEmpty else { return e }
+                    editor.scrollWheel(e)
+                    return nil
+                }
+            }
+        }
+        .onDisappear {
+            if let wheel { NSEvent.removeMonitor(wheel) }
+        }
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: 6) {
+            Text("CUT").font(.system(size: 15, weight: .heavy)).padding(.trailing, 10)
+            ToolButton("Add clips", "plus") { editor.importing = true }
+            ToolButton("Split", "scissors") { editor.split() }.disabled(editor.clips.isEmpty)
+            ToolButton("Delete", "trash") { editor.delete() }.disabled(editor.clips.isEmpty)
+            if editor.loading > 0 {
+                ProgressView().controlSize(.small).padding(.leading, 8)
+            }
+            Spacer()
+            Button { editor.startExport() } label: {
+                Label("Export", systemImage: "square.and.arrow.up")
+                    .font(.system(size: 13, weight: .semibold))
+                    .padding(.horizontal, 14).padding(.vertical, 7)
+                    .background(Palette.accent, in: Capsule())
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+            .disabled(!editor.canExport)
+            .opacity(editor.canExport ? 1 : 0.4)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(Palette.surface)
+    }
+
+    private var transport: some View {
+        HStack(spacing: 14) {
+            Text(clock(editor.positionMs)).monospacedDigit()
+            Button { editor.togglePlay() } label: {
+                Image(systemName: editor.playing ? "pause.fill" : "play.fill")
+                    .font(.system(size: 18))
+                    .frame(width: 36, height: 30)
+            }
+            .buttonStyle(.plain)
+            Text(clock(editor.totalMs)).monospacedDigit().foregroundStyle(Palette.muted)
+        }
+        .font(.system(size: 12))
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+        .overlay(alignment: .trailing) {
+            HStack(spacing: 6) {
+                Image(systemName: "minus.magnifyingglass")
+                Slider(value: Binding(get: { log(editor.pxPerSecond) }, set: { editor.pxPerSecond = exp($0) }),
+                       in: log(6)...log(600))
+                    .frame(width: 110)
+                    .controlSize(.mini)
+                Image(systemName: "plus.magnifyingglass")
+            }
+            .foregroundStyle(Palette.muted)
+            .padding(.trailing, 14)
+            .padding(.bottom, 8)
+        }
+    }
+
+    private var empty: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "film.stack").font(.system(size: 42, weight: .light)).foregroundStyle(Palette.muted)
+            Text("Drop videos here").font(.system(size: 17, weight: .semibold))
+            Text("or").foregroundStyle(Palette.muted)
+            Button("Choose videos…") { editor.importing = true }
+                .controlSize(.large)
+                .keyboardShortcut(.defaultAction)
+            if editor.loading > 0 { ProgressView().controlSize(.small) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var dropHint: some View {
+        RoundedRectangle(cornerRadius: 14)
+            .strokeBorder(Palette.accent, style: StrokeStyle(lineWidth: 3, dash: [8, 6]))
+            .background(Palette.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+            .padding(10)
+            .allowsHitTesting(false)
+    }
+
+    @ViewBuilder private var exportCard: some View {
+        if editor.export != .idle {
+            ZStack {
+                Color.black.opacity(0.25).ignoresSafeArea()
+                VStack(spacing: 14) {
+                    switch editor.export {
+                    case let .running(progress):
+                        Text("Exporting…").font(.headline)
+                        ProgressView(value: progress).frame(width: 240)
+                        Text("\(Int(progress * 100))%").monospacedDigit().foregroundStyle(Palette.muted)
+                        Button("Cancel") { editor.cancelExport() }
+                    case let .done(url):
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 34)).foregroundStyle(Palette.accent)
+                        Text("Saved to Movies › CUT").font(.headline)
+                        Text(url.lastPathComponent).foregroundStyle(Palette.muted)
+                        HStack {
+                            Button("Show in Finder") {
+                                NSWorkspace.shared.activateFileViewerSelecting([url])
+                                editor.closeExport()
+                            }
+                            Button("Done") { editor.closeExport() }.keyboardShortcut(.defaultAction)
+                        }
+                    case let .failed(message):
+                        Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 30)).foregroundStyle(.orange)
+                        Text("Export failed").font(.headline)
+                        Text(message).foregroundStyle(Palette.muted).multilineTextAlignment(.center).frame(maxWidth: 300)
+                        Button("OK") { editor.closeExport() }.keyboardShortcut(.defaultAction)
+                    case .idle:
+                        EmptyView()
+                    }
+                }
+                .padding(26)
+                .frame(minWidth: 300)
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14))
+                .shadow(radius: 20)
+            }
+        }
+    }
+}
+
+private struct ToolButton: View {
+    let title: String
+    let icon: String
+    let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+
+    init(_ title: String, _ icon: String, action: @escaping () -> Void) {
+        self.title = title
+        self.icon = icon
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 12, weight: .medium))
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(Palette.background, in: RoundedRectangle(cornerRadius: 7))
+                .opacity(enabled ? 1 : 0.4)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+func isVideo(_ url: URL) -> Bool {
+    (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType?.conforms(to: .movie)) == true
+        || UTType(filenameExtension: url.pathExtension)?.conforms(to: .movie) == true
+}
