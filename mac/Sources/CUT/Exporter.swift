@@ -82,7 +82,15 @@ final class Exporter: @unchecked Sendable {
         var audioOut: AVAssetReaderAudioMixOutput?
         var audioIn: AVAssetWriterInput?
         if !audioTracks.isEmpty {
-            let o = AVAssetReaderAudioMixOutput(audioTracks: audioTracks, audioSettings: [AVFormatIDKey: kAudioFormatLinearPCM])
+            let o = AVAssetReaderAudioMixOutput(audioTracks: audioTracks, audioSettings: [
+                AVFormatIDKey: kAudioFormatLinearPCM,
+                AVSampleRateKey: 48_000,
+                AVNumberOfChannelsKey: 2,
+                AVLinearPCMBitDepthKey: 32,
+                AVLinearPCMIsFloatKey: true,
+                AVLinearPCMIsBigEndianKey: false,
+                AVLinearPCMIsNonInterleaved: false,
+            ])
             o.audioMix = recipe.audio
             reader.add(o)
             let i = AVAssetWriterInput(mediaType: .audio, outputSettings: [

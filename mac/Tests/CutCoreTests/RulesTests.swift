@@ -109,3 +109,32 @@ private let steady = "a b c d e f g".split(separator: " ").enumerated().map { i,
     h.forgetIfBack(to: 2)
     #expect(!h.canUndo)
 }
+
+private func clip(_ id: Int64, _ name: String, _ ms: Int64) -> Clip {
+    Clip(id: id, url: URL(fileURLWithPath: "/\(name).mov"), sourceMs: ms)
+}
+
+@Test func captionsFollowReorderedClips() {
+    let a = clip(1, "a", 2000), b = clip(2, "b", 3000)
+    let lines = [Caption(id: 1, words: [w("hi", 500, 900)], startMs: 500, endMs: 1200),
+                 Caption(id: 2, words: [w("there", 2500, 2900)], startMs: 2500, endMs: 3200)]
+    let moved = Captions.follow(lines, from: [a, b], to: [b, a])
+    // b now plays first: "there" (0.5 s into b) is at 0.5 s; "hi" moves after b's 3 s.
+    #expect(moved.map(\.text) == ["there", "hi"])
+    #expect(moved.map(\.startMs) == [500, 3500])
+}
+
+@Test func captionsFollowTrimsSplitsAndDeletes() {
+    let a = clip(1, "a", 4000)
+    let lines = [Caption(id: 1, words: [w("one", 500, 900)], startMs: 500, endMs: 1000),
+                 Caption(id: 2, words: [w("two", 2500, 2900)], startMs: 2500, endMs: 3000)]
+    // The first second trimmed off: "one" stays at 0.5 s of nothing → gone; "two" moves 1 s earlier.
+    let trimmed = Captions.follow(lines, from: [a], to: Timeline.trim([a], 0, startMs: 1000, endMs: 4000))
+    #expect(trimmed.map(\.text) == ["two"])
+    #expect(trimmed[0].startMs == 1500)
+    // A split changes nothing on screen.
+    let split = Timeline.split([a], atMs: 2000, newId: 5)
+    #expect(Captions.follow(lines, from: [a], to: split) == lines)
+    // Deleting the second half takes its line with it.
+    #expect(Captions.follow(lines, from: split, to: [split[0]]).map(\.text) == ["one"])
+}
