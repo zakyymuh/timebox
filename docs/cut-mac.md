@@ -88,7 +88,7 @@ Hidden dev modes, handy from Terminal:
   picture and every box for both the preview and the export. Each overlay line is a video track and
   each audio lane a pair of audio tracks (main + boost) in the composition (`Recipe.make`).
 - `CUT --export --demo a.mov b.mov c.mov music.m4a` exercises all of it headless.
-- **Edge auto-scroll**: dragging a clip, overlay, sound or text bar (or their trim handles) near
+- **Edge auto-scroll**: dragging a clip, overlay, sound or text bar, or any trim handle (main clips too), near
   either end of the timeline scrolls it that way, faster the closer you get; the piece stays under
   the pointer.
 

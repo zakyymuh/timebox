@@ -431,11 +431,11 @@ struct TimelineView: View {
 
     // MARK: Dragging
 
-    /// Drags that move something along the timeline (not scrubbing, not trimming a main clip,
-    /// which keeps its own picture in step) scroll it when the finger nears an end.
+    /// Drags that move or trim something along the timeline (everything but scrubbing) scroll it
+    /// when the finger nears an end, so a handle can be dragged past what's on screen.
     private var scrollsAtEdges: Bool {
         switch drag {
-        case .reorder, .textTrim, .captionTrim, .overlayTrim, .soundTrim: true
+        case .reorder, .trim, .textTrim, .captionTrim, .overlayTrim, .soundTrim: true
         // Not until it has actually moved: a click near an end shouldn't scroll.
         case let .text(_, _, moved), let .overlay(_, _, moved, _, _), let .sound(_, _, moved): moved
         default: false
