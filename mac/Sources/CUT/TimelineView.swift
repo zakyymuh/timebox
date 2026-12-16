@@ -16,6 +16,15 @@ struct TimelineView: View {
     /// Moves the drawing without moving the playhead (left trims keep the right edge still).
     @State private var shiftMs: Int64 = 0
     @State private var zoomFrom: CGFloat?
+    /// Edge auto-scroll: while a piece is dragged near either end of the timeline, it scrolls that
+    /// way. `scrolledMs` is how far it went during this drag, so the piece stays under the finger.
+    @State private var scrolledMs: Int64 = 0
+    @State private var edgeSpeed: CGFloat = 0
+    @State private var lastDrag: DragGesture.Value?
+    @State private var scroller: Task<Void, Never>?
+    /// How near an end (in points) the finger has to be, and the fastest scroll (points per tick).
+    private let edgeZone: CGFloat = 56
+    private let edgeFastest: CGFloat = 18
 
     private enum Drag {
         case scrub(fromMs: Int64, ruler: Bool)
@@ -422,10 +431,57 @@ struct TimelineView: View {
 
     // MARK: Dragging
 
+    /// Drags that move something along the timeline (not scrubbing, not trimming a main clip,
+    /// which keeps its own picture in step) scroll it when the finger nears an end.
+    private var scrollsAtEdges: Bool {
+        switch drag {
+        case .reorder, .textTrim, .captionTrim, .overlayTrim, .soundTrim: true
+        // Not until it has actually moved: a click near an end shouldn't scroll.
+        case let .text(_, _, moved), let .overlay(_, _, moved, _, _), let .sound(_, _, moved): moved
+        default: false
+        }
+    }
+
+    private func updateEdge(_ v: DragGesture.Value, width: CGFloat) {
+        let px = v.location.x
+        if !scrollsAtEdges || width < edgeZone * 3 {
+            edgeSpeed = 0
+        } else if px < edgeZone {
+            edgeSpeed = -edgeFastest * min((edgeZone - px) / edgeZone, 1)
+        } else if px > width - edgeZone {
+            edgeSpeed = edgeFastest * min((px - (width - edgeZone)) / edgeZone, 1)
+        } else {
+            edgeSpeed = 0
+        }
+        guard edgeSpeed != 0, scroller == nil else { return }
+        scroller = Task { @MainActor in
+            while !Task.isCancelled, edgeSpeed != 0, let v = lastDrag {
+                let target = min(max(editor.positionMs + Int64(edgeSpeed / k), 0), max(editor.totalMs - 1, 0))
+                let step = target - editor.positionMs
+                if step == 0 { break }
+                scrolledMs += step
+                editor.scrub(to: target)
+                changed(v, width: width)
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+            scroller = nil
+        }
+    }
+
+    private func stopScrolling() {
+        scroller?.cancel()
+        scroller = nil
+        edgeSpeed = 0
+        scrolledMs = 0
+        lastDrag = nil
+    }
+
     private func changed(_ v: DragGesture.Value, width: CGFloat) {
         let dx = v.translation.width
         if drag == nil { drag = begin(v.startLocation, width: width) }
-        let delta = Int64(dx / k)
+        lastDrag = v
+        updateEdge(v, width: width)
+        let delta = Int64(dx / k) + scrolledMs
         switch drag {
         case let .scrub(fromMs, _):
             if abs(dx) > 2 { editor.scrub(to: fromMs - delta) }
@@ -540,6 +596,7 @@ struct TimelineView: View {
     }
 
     private func ended(_ v: DragGesture.Value, width: CGFloat) {
+        stopScrolling()
         let moved = abs(v.translation.width) > 2
         switch drag {
         case let .scrub(_, ruler):
