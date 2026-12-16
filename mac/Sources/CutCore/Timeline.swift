@@ -13,9 +13,14 @@ public struct Clip: Equatable, Identifiable, Codable, Sendable {
     /// Display size of the source, after its rotation metadata.
     public var width: Int
     public var height: Int
+    public var framing: Framing
+    /// 0...2, 1 = as filmed.
+    public var volume: Float
+    public var muted: Bool
 
     public init(id: Int64, url: URL, sourceMs: Int64, startMs: Int64 = 0, endMs: Int64? = nil,
-                frameRate: Float = 30, width: Int = 1080, height: Int = 1920) {
+                frameRate: Float = 30, width: Int = 1080, height: Int = 1920,
+                framing: Framing = Framing(), volume: Float = 1, muted: Bool = false) {
         self.id = id
         self.url = url
         self.sourceMs = sourceMs
@@ -24,7 +29,13 @@ public struct Clip: Equatable, Identifiable, Codable, Sendable {
         self.frameRate = frameRate
         self.width = width
         self.height = height
+        self.framing = framing
+        self.volume = volume
+        self.muted = muted
     }
+
+    /// What the sound is played at: 0 when muted.
+    public var gain: Float { muted ? 0 : min(max(volume, 0), 2) }
 
     public var lengthMs: Int64 { endMs - startMs }
 }

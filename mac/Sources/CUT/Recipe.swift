@@ -36,18 +36,21 @@ struct CutError: LocalizedError {
 
 func ms(_ value: Int64) -> CMTime { CMTime(value: value, timescale: 1000) }
 
-/// The clips as one video: every clip cut from its source and laid end to end, each scaled to
-/// fill the 9:16 frame. The preview plays it and the export encodes it, so they always agree.
-enum Recipe {
-    static func make(_ clips: [Clip], sources: [URL: Source], size: CGSize, fps: Int)
-        throws -> (AVMutableComposition, AVMutableVideoComposition)
-    {
+/// The clips as one video: every clip cut from its source and laid end to end, each turned and
+/// cropped by its framing into the 9:16 frame, with its volume. The preview plays it and the
+/// export encodes it, so they always agree.
+struct Recipe {
+    let composition: AVMutableComposition
+    let video: AVMutableVideoComposition
+    let audio: AVAudioMix?
+
+    static func make(_ clips: [Clip], sources: [URL: Source], size: CGSize, fps: Int) throws -> Recipe {
         let composition = AVMutableComposition()
         guard let videoTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
-              let audioTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+              let audioTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid),
+              let boostTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
         else { throw CutError("Couldn't set up the video") }
 
-        let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: videoTrack)
         var at = CMTime.zero
         var hasAudio = false
         for clip in clips {
@@ -56,16 +59,39 @@ enum Recipe {
             try videoTrack.insertTimeRange(range, of: source.video, at: at)
             if let audio = source.audio {
                 try audioTrack.insertTimeRange(range, of: audio, at: at)
+                // The same sound again, played at whatever is over 100%: two copies add up, so
+                // a clip can be made louder than it was filmed.
+                try boostTrack.insertTimeRange(range, of: audio, at: at)
                 hasAudio = true
+            } else {
+                audioTrack.insertEmptyTimeRange(CMTimeRange(start: at, duration: range.duration))
+                boostTrack.insertEmptyTimeRange(CMTimeRange(start: at, duration: range.duration))
             }
-            layer.setTransform(fill(source, into: size), at: at)
             at = at + range.duration
         }
-        if !hasAudio { composition.removeTrack(audioTrack) }
+        if !hasAudio {
+            composition.removeTrack(audioTrack)
+            composition.removeTrack(boostTrack)
+        }
+        let video = videoComposition(clips, sources: sources, track: videoTrack.trackID, duration: at, size: size, fps: fps)
+        let audio = hasAudio ? audioMix(clips, main: audioTrack, boost: boostTrack) : nil
+        return Recipe(composition: composition, video: video, audio: audio)
+    }
 
+    /// Just the picture settings: cheap to remake while a crop is dragged.
+    static func videoComposition(_ clips: [Clip], sources: [URL: Source], track: CMPersistentTrackID,
+                                 duration: CMTime, size: CGSize, fps: Int) -> AVMutableVideoComposition {
+        let layer = AVMutableVideoCompositionLayerInstruction()
+        layer.trackID = track
+        var at = CMTime.zero
+        for clip in clips {
+            if let source = sources[clip.url] { layer.setTransform(place(source, clip.framing, into: size), at: at) }
+            at = at + ms(clip.lengthMs)
+        }
         let instruction = AVMutableVideoCompositionInstruction()
-        instruction.timeRange = CMTimeRange(start: .zero, duration: at)
+        instruction.timeRange = CMTimeRange(start: .zero, duration: duration)
         instruction.layerInstructions = [layer]
+        instruction.backgroundColor = CGColor(gray: 0, alpha: 1)
 
         let video = AVMutableVideoComposition()
         video.instructions = [instruction]
@@ -75,20 +101,30 @@ enum Recipe {
         video.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
         video.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
         video.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
-        return (composition, video)
+        return video
     }
 
-    /// Turns the source upright, then scales it to cover `size` and centres it (the overflow is
-    /// cut off, like "fill").
-    static func fill(_ source: Source, into size: CGSize) -> CGAffineTransform {
+    /// Each clip's volume from where it starts. Cheap to remake while a slider moves.
+    static func audioMix(_ clips: [Clip], main: AVCompositionTrack, boost: AVCompositionTrack) -> AVAudioMix {
+        let mainParams = AVMutableAudioMixInputParameters(track: main)
+        let boostParams = AVMutableAudioMixInputParameters(track: boost)
+        var at = CMTime.zero
+        for clip in clips {
+            mainParams.setVolume(min(clip.gain, 1), at: at)
+            boostParams.setVolume(max(clip.gain - 1, 0), at: at)
+            at = at + ms(clip.lengthMs)
+        }
+        let mix = AVMutableAudioMix()
+        mix.inputParameters = [mainParams, boostParams]
+        return mix
+    }
+
+    /// Turns the source upright, then applies its framing: rotated, cropped to the 9:16 window
+    /// and scaled to fill `size`.
+    static func place(_ source: Source, _ framing: Framing, into size: CGSize) -> CGAffineTransform {
         let upright = CGRect(origin: .zero, size: source.natural).applying(source.transform)
-        let shown = source.display
-        let scale = max(size.width / shown.width, size.height / shown.height)
         return source.transform
             .concatenating(CGAffineTransform(translationX: -upright.minX, y: -upright.minY))
-            .concatenating(CGAffineTransform(scaleX: scale, y: scale))
-            .concatenating(CGAffineTransform(
-                translationX: (size.width - shown.width * scale) / 2,
-                y: (size.height - shown.height * scale) / 2))
+            .concatenating(Frame.transform(display: source.display, framing, out: size))
     }
 }

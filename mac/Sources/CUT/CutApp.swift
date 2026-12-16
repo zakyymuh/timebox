@@ -8,35 +8,48 @@ struct CutApp: App {
 
     var body: some Scene {
         Window("CUT", id: "editor") {
-            EditorView(editor: editor)
-                .frame(minWidth: 720, minHeight: 620)
+            RootView(editor: editor)
+                .frame(minWidth: 980, minHeight: 680)
         }
-        .defaultSize(width: 1120, height: 840)
+        .defaultSize(width: 1320, height: 900)
         .commands {
             CommandGroup(replacing: .newItem) {
+                Button("New Video…") {
+                    if editor.draftId != nil { editor.close() }
+                    editor.importing = true
+                }
+                .keyboardShortcut("n")
                 Button("Add Clips…") { editor.importing = true }
                     .keyboardShortcut("o")
                 Divider()
+                Button("Back to Drafts") { editor.close() }
+                    .keyboardShortcut("w", modifiers: [.command, .shift])
+                    .disabled(editor.draftId == nil)
                 Button("Export") { editor.startExport() }
                     .keyboardShortcut("e")
                     .disabled(!editor.canExport)
             }
-            CommandMenu("Clip") {
-                Button(editor.playing ? "Pause" : "Play") { editor.togglePlay() }
-                    .keyboardShortcut(.space, modifiers: [])
-                Button("Split at Playhead") { editor.split() }
-                    .keyboardShortcut("s", modifiers: [])
-                Button("Delete Clip") { editor.delete() }
-                    .keyboardShortcut(.delete, modifiers: [])
+            CommandGroup(replacing: .undoRedo) {
+                Button("Undo") {
+                    // A focused text field undoes its own typing.
+                    if let field = NSApp.keyWindow?.firstResponder as? NSTextView, field.undoManager?.canUndo == true {
+                        field.undoManager?.undo()
+                    } else {
+                        editor.undo()
+                    }
+                }
+                .keyboardShortcut("z")
+            }
+            // Plain keys are handled in RootView so they never steal typing; listed here to be found.
+            CommandMenu("Video") {
+                Button("Play / Pause   (Space)") { editor.togglePlay() }
+                Button("Split at Playhead   (S)") { editor.split() }
+                Button("Add Text   (T)") { editor.addText() }
+                Button("Captions…") { editor.openCaptions() }
+                Button("Delete   (⌫)") { editor.delete() }
                 Divider()
-                Button("Previous Frame") { editor.step(-1) }
-                    .keyboardShortcut(.leftArrow, modifiers: [])
-                Button("Next Frame") { editor.step(1) }
-                    .keyboardShortcut(.rightArrow, modifiers: [])
-                Button("Back 1 Second") { editor.step(-ExportSpecFrames.perSecond(editor)) }
-                    .keyboardShortcut(.leftArrow, modifiers: [.shift])
-                Button("Forward 1 Second") { editor.step(ExportSpecFrames.perSecond(editor)) }
-                    .keyboardShortcut(.rightArrow, modifiers: [.shift])
+                Button("Previous Frame   (←)") { editor.step(-1) }
+                Button("Next Frame   (→)") { editor.step(1) }
                 Divider()
                 Button("Zoom In") { editor.zoom(by: 1.4) }
                     .keyboardShortcut("=")
@@ -45,10 +58,6 @@ struct CutApp: App {
             }
         }
     }
-}
-
-private enum ExportSpecFrames {
-    @MainActor static func perSecond(_ editor: Editor) -> Int { Int(1000 / max(editor.frameMs, 1)) }
 }
 
 @MainActor
@@ -67,6 +76,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        editor.save()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

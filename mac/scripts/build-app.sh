@@ -10,6 +10,7 @@ APP=.build/CUT.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/CUT"
+cp -R Resources/Fonts "$APP/Contents/Resources/Fonts"
 
 ICONSET=.build/CUT.iconset
 rm -rf "$ICONSET"
@@ -34,6 +35,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSApplicationCategoryType</key><string>public.app-category.video</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSSpeechRecognitionUsageDescription</key><string>CUT listens to your clips to write captions.</string>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>

@@ -1,0 +1,456 @@
+import AppKit
+import SwiftUI
+import CutCore
+
+/// The panel beside the preview: what you can change about whatever is selected.
+struct Inspector: View {
+    @Bindable var editor: Editor
+
+    var body: some View {
+        ScrollView { InspectorContent(editor: editor) }
+            .frame(width: 300)
+            .background(Palette.surface)
+    }
+}
+
+/// The inspector without its scroll view (also what `--snapshot` draws, which can't draw scroll views).
+struct InspectorContent: View {
+    @Bindable var editor: Editor
+
+    var body: some View {
+            VStack(alignment: .leading, spacing: 18) {
+                if editor.captionsOpen {
+                    CaptionsPanel(editor: editor)
+                } else if let box = editor.selectedBox {
+                    TextPanel(editor: editor, box: box)
+                } else if let index = editor.selected, let clip = editor.selectedClip {
+                    ClipPanel(editor: editor, index: index, clip: clip)
+                } else {
+                    hint
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var hint: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Nothing selected").font(.headline)
+            Text("Click a clip on the timeline to crop, rotate or change its volume.")
+            Text("Add words with Text (T) or Captions.")
+            Text("Space plays · S splits · ⌫ deletes · ←/→ steps a frame · ⌘Z undoes")
+                .foregroundStyle(Palette.muted)
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(Palette.ink)
+    }
+}
+
+// MARK: - Clip
+
+private struct ClipPanel: View {
+    let editor: Editor
+    let index: Int
+    let clip: Clip
+
+    var body: some View {
+        PanelTitle("Clip \(index + 1)", subtitle: "\(clip.url.lastPathComponent) · \(clock(clip.lengthMs))")
+
+        Group {
+            Header("Frame")
+            HStack {
+                SmallButton("Rotate 90°", "rotate.right") { editor.rotate() }
+                SmallButton("Reset", "arrow.counterclockwise") { editor.resetFraming() }
+                    .disabled(clip.framing.isPlain)
+            }
+            LabeledSlider("Straighten", value: clip.framing.angle, range: -Frame.maxAngle...Frame.maxAngle,
+                          text: String(format: "%.1f°", clip.framing.angle),
+                          set: { var f = clip.framing; f.angle = Frame.angle($0); editor.setFraming(f, key: "angle") },
+                          done: editor.endEditSession)
+            LabeledSlider("Zoom", value: clip.framing.zoom, range: 1...Frame.maxZoom,
+                          text: String(format: "%.1f×", clip.framing.zoom),
+                          set: { var f = clip.framing; f.zoom = $0; editor.setFraming(f, key: "zoom") },
+                          done: editor.endEditSession)
+            Text("Drag the picture to move it.").font(.system(size: 11)).foregroundStyle(Palette.muted)
+        }
+
+        Group {
+            Header("Sound")
+            HStack {
+                SmallButton(clip.muted ? "Unmute" : "Mute", clip.muted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
+                    editor.toggleMute()
+                }
+                SmallButton("100%", "dial.medium") { editor.setVolume(1); editor.endEditSession() }
+                    .disabled(clip.volume == 1 && !clip.muted)
+            }
+            LabeledSlider("Volume", value: Double(clip.muted ? 0 : clip.volume), range: 0...2,
+                          text: clip.muted ? "Muted" : "\(Int((clip.volume * 100).rounded()))%",
+                          set: { editor.setVolume(Float($0)) }, done: editor.endEditSession)
+        }
+
+        Group {
+            Header("Clip")
+            HStack {
+                SmallButton("Split", "scissors") { editor.split() }
+                SmallButton("Delete", "trash") { editor.delete() }
+            }
+        }
+    }
+}
+
+// MARK: - Text
+
+private struct TextPanel: View {
+    let editor: Editor
+    let box: TextBox
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        PanelTitle("Text", subtitle: "\(clock(box.startMs)) – \(clock(box.endMs))")
+
+        TextEditor(text: Binding(get: { box.text }, set: { editor.typeText(box.id, $0) }))
+            .font(.system(size: 14))
+            .focused($typing)
+            .scrollContentBackground(.hidden)
+            .padding(6)
+            .frame(height: 76)
+            .background(Palette.background, in: RoundedRectangle(cornerRadius: 8))
+            .onAppear { if box.text.isEmpty { typing = true } }
+            .onChange(of: box.id) { if box.text.isEmpty { typing = true } }
+            .onChange(of: typing) { if !typing { editor.endEditSession() } }
+
+        Header("Font")
+        FontGrid(font: box.font) { f in editor.updateText(box.id) { $0.font = f } }
+        WeightPicker(font: box.font, weight: box.weight) { w in editor.updateText(box.id) { $0.weight = w } }
+
+        LabeledSlider("Size", value: box.size, range: Texts.minSize...Texts.maxSize,
+                      text: "\(Int((box.size * Double(ExportSpec.height)).rounded())) px",
+                      set: { v in editor.updateText(box.id, key: "size") { $0.size = v } }, done: editor.endEditSession)
+
+        Header("Colour")
+        Swatches(color: box.color) { c in editor.updateText(box.id) { $0.color = c } }
+
+        Header("Background")
+        Picker("", selection: Binding(get: { box.background }, set: { b in editor.updateText(box.id) { $0.background = b } })) {
+            Text("None").tag(0)
+            Text("Box").tag(1)
+            Text("Highlight").tag(2)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+
+        Header("Position")
+        HStack {
+            SmallButton("Centre", "align.horizontal.center") { editor.updateText(box.id) { $0.x = 0.5 } }
+            SmallButton("Middle", "align.vertical.center") { editor.updateText(box.id) { $0.y = 0.5 } }
+        }
+
+        Header("Text box")
+        HStack {
+            SmallButton("Duplicate", "plus.square.on.square") { editor.duplicateText(box.id) }
+            SmallButton("Split", "scissors") { editor.splitText(box.id) }
+            SmallButton("Delete", "trash") { editor.deleteText(box.id) }
+        }
+        Text("Drag its bar on the timeline to move it in time; drag the ends to change how long it shows.")
+            .font(.system(size: 11)).foregroundStyle(Palette.muted)
+    }
+}
+
+// MARK: - Captions
+
+private struct CaptionsPanel: View {
+    @Bindable var editor: Editor
+
+    var body: some View {
+        HStack {
+            PanelTitle("Captions", subtitle: editor.captions.isEmpty ? "Words from what's said" : "\(editor.captions.count) lines")
+            Spacer()
+            Button("Done") { editor.captionsOpen = false }
+        }
+
+        switch editor.listening {
+        case let .busy(message):
+            HStack(spacing: 10) {
+                ProgressView().controlSize(.small)
+                Text(message).font(.system(size: 12))
+                Spacer()
+                Button("Cancel") { editor.cancelListening() }
+            }
+            .padding(10)
+            .background(Palette.background, in: RoundedRectangle(cornerRadius: 8))
+        case let .failed(message):
+            VStack(alignment: .leading, spacing: 6) {
+                Text(message).font(.system(size: 12))
+                Button("OK") { editor.dismissListening() }
+            }
+            .padding(10)
+            .background(Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+        case .idle:
+            EmptyView()
+        }
+
+        Header("Language")
+        Picker("", selection: $editor.speechLocale) {
+            ForEach(Speech.locales, id: \.identifier) { l in Text(Speech.name(l)).tag(l.identifier) }
+        }
+        .labelsHidden()
+        Text(Speech.onDevice(editor.speechLocale) ? "Recognised on this Mac." : "This language is recognised by Apple's servers.")
+            .font(.system(size: 11)).foregroundStyle(Palette.muted)
+        SmallButton(editor.captions.isEmpty ? "Listen" : "Listen again", "waveform") { editor.listen() }
+            .disabled(editor.listening != .idle)
+
+        if !editor.captions.isEmpty {
+            style
+            Header("Lines")
+            LinesList(editor: editor)
+            SmallButton("Delete all captions", "trash") { editor.deleteCaptions() }
+        }
+    }
+
+    @ViewBuilder private var style: some View {
+        let s = editor.captionStyle
+        Header("Style")
+        FontGrid(font: s.font) { f in var n = s; n.font = f; editor.setCaptionStyle(n) }
+        WeightPicker(font: s.font, weight: s.weight) { w in var n = s; n.weight = w; editor.setCaptionStyle(n) }
+        Toggle("Dark box behind", isOn: Binding(get: { s.box }, set: { b in var n = s; n.box = b; editor.setCaptionStyle(n) }))
+        Text("Text").font(.system(size: 11)).foregroundStyle(Palette.muted)
+        Swatches(color: s.color) { c in var n = s; n.color = c; editor.setCaptionStyle(n) }
+        Toggle("Highlight the spoken word", isOn: Binding(get: { s.highlightOn }, set: { b in var n = s; n.highlightOn = b; editor.setCaptionStyle(n) }))
+        if s.highlightOn {
+            Swatches(color: s.highlight) { c in var n = s; n.highlight = c; editor.setCaptionStyle(n) }
+        }
+        Text("Position").font(.system(size: 11)).foregroundStyle(Palette.muted)
+        Picker("", selection: Binding(get: { s.position }, set: { p in var n = s; n.position = p; editor.setCaptionStyle(n) })) {
+            Text("Top").tag(0)
+            Text("Middle").tag(1)
+            Text("Bottom").tag(2)
+        }
+        .pickerStyle(.segmented).labelsHidden()
+        Text("Words per line").font(.system(size: 11)).foregroundStyle(Palette.muted)
+        Picker("", selection: Binding(get: { s.perLine }, set: { p in var n = s; n.perLine = p; editor.setCaptionStyle(n) })) {
+            Text("2–3").tag(0)
+            Text("3–5").tag(1)
+            Text("6+").tag(2)
+        }
+        .pickerStyle(.segmented).labelsHidden()
+    }
+}
+
+/// Every caption line; the one selected (or under the playhead) is open for editing.
+private struct LinesList: View {
+    let editor: Editor
+
+    var body: some View {
+        let open = editor.selectedCaption ?? Captions.at(editor.captions, editor.positionMs)?.id
+        VStack(spacing: 4) {
+            if let id = open {
+                HStack {
+                    SmallButton("Split here", "scissors") { editor.splitCaption(id) }
+                    SmallButton("Merge ↑", "arrow.up.to.line") { editor.mergeCaptionUp(id) }
+                        .disabled(editor.captions.first?.id == id)
+                    SmallButton("", "trash") { editor.deleteCaption(id) }
+                }
+                .padding(.bottom, 4)
+            }
+            ForEach(editor.captions) { c in
+                LineRow(editor: editor, caption: c, open: c.id == open)
+            }
+        }
+    }
+}
+
+private struct LineRow: View {
+    let editor: Editor
+    let caption: Caption
+    let open: Bool
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(clock(caption.startMs)).font(.system(size: 10).monospacedDigit()).foregroundStyle(Palette.muted)
+                .frame(width: 44, alignment: .leading)
+            TextField("", text: $text, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12))
+                .focused($focused)
+                .onSubmit(commit)
+                .onChange(of: focused) { if !focused { commit() } else { select() } }
+        }
+        .padding(.horizontal, 8).padding(.vertical, 6)
+        .background(open ? Palette.accent.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: select)
+        .onAppear { text = caption.text }
+        .onChange(of: caption.text) { if !focused { text = caption.text } }
+    }
+
+    private func select() {
+        editor.selectedCaption = caption.id
+        editor.scrub(to: caption.startMs)
+    }
+
+    private func commit() {
+        if text != caption.text { editor.retypeCaption(caption.id, text) }
+        editor.endEditSession()
+    }
+}
+
+// MARK: - Pieces
+
+private struct PanelTitle: View {
+    let title: String
+    let subtitle: String
+    init(_ title: String, subtitle: String) {
+        self.title = title
+        self.subtitle = subtitle
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.system(size: 16, weight: .bold))
+            Text(subtitle).font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(1).truncationMode(.middle)
+        }
+    }
+}
+
+private struct Header: View {
+    let title: String
+    init(_ title: String) { self.title = title }
+    var body: some View {
+        Text(title.uppercased()).font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.muted).padding(.top, 4)
+    }
+}
+
+struct SmallButton: View {
+    let title: String
+    let icon: String
+    let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+
+    init(_ title: String, _ icon: String, action: @escaping () -> Void) {
+        self.title = title
+        self.icon = icon
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                if !title.isEmpty { Text(title) }
+            }
+            .font(.system(size: 12, weight: .medium))
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(Palette.background, in: RoundedRectangle(cornerRadius: 7))
+            .opacity(enabled ? 1 : 0.4)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct LabeledSlider: View {
+    let title: String
+    let value: Double
+    let range: ClosedRange<Double>
+    let text: String
+    let set: (Double) -> Void
+    let done: () -> Void
+
+    init(_ title: String, value: Double, range: ClosedRange<Double>, text: String,
+         set: @escaping (Double) -> Void, done: @escaping () -> Void) {
+        self.title = title
+        self.value = value
+        self.range = range
+        self.text = text
+        self.set = set
+        self.done = done
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(title).font(.system(size: 12))
+                Spacer()
+                Text(text).font(.system(size: 11).monospacedDigit()).foregroundStyle(Palette.muted)
+            }
+            Slider(value: Binding(get: { value }, set: set), in: range) { editing in if !editing { done() } }
+                .controlSize(.small)
+        }
+    }
+}
+
+/// The seven fonts, each written in itself.
+struct FontGrid: View {
+    let font: Int
+    let pick: (Int) -> Void
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 82), spacing: 6)], spacing: 6) {
+            ForEach(Fonts.order, id: \.self) { f in
+                Button { pick(f) } label: {
+                    Text(Fonts.names[f])
+                        .font(Font(FontBook.font(f, weight: 1, size: f == Fonts.caveat ? 17 : 14)))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .frame(maxWidth: .infinity, minHeight: 30)
+                        .background(f == font ? Palette.accent.opacity(0.18) : Palette.background,
+                                    in: RoundedRectangle(cornerRadius: 7))
+                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(f == font ? Palette.accent : .clear, lineWidth: 1.5))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+struct WeightPicker: View {
+    let font: Int
+    let weight: Int
+    let pick: (Int) -> Void
+
+    var body: some View {
+        Picker("", selection: Binding(get: { Fonts.hasWeights(font) ? weight : 0 }, set: pick)) {
+            ForEach(Fonts.weightNames.indices, id: \.self) { i in Text(Fonts.weightNames[i]).tag(i) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .disabled(!Fonts.hasWeights(font))
+    }
+}
+
+/// A few ready colours and the system colour picker for any other.
+struct Swatches: View {
+    let color: UInt32
+    let pick: (UInt32) -> Void
+    static let colors: [UInt32] = [0xFFFF_FFFF, 0xFF2A_2C31, 0xFFFD_E047, 0xFFF9_7316, 0xFFEF_4444, 0xFFEC_4899, 0xFF5B_8DEF, 0xFF22_C55E]
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(Self.colors, id: \.self) { c in
+                Button { pick(c) } label: {
+                    Circle().fill(Color(argb: c))
+                        .frame(width: 22, height: 22)
+                        .overlay(Circle().strokeBorder(Palette.muted.opacity(0.5), lineWidth: 1))
+                        .overlay(Circle().strokeBorder(Palette.accent, lineWidth: c == color ? 2.5 : 0).padding(-3))
+                }
+                .buttonStyle(.plain)
+            }
+            ColorPicker("", selection: Binding(get: { Color(argb: color) }, set: { pick($0.argb) }), supportsOpacity: false)
+                .labelsHidden()
+        }
+    }
+}
+
+extension Color {
+    init(argb: UInt32) {
+        self.init(.sRGB, red: Double((argb >> 16) & 0xFF) / 255, green: Double((argb >> 8) & 0xFF) / 255,
+                  blue: Double(argb & 0xFF) / 255, opacity: Double((argb >> 24) & 0xFF) / 255)
+    }
+
+    var argb: UInt32 {
+        let c = NSColor(self).usingColorSpace(.sRGB) ?? .white
+        func byte(_ v: CGFloat) -> UInt32 { UInt32(min(max(v, 0), 1) * 255 + 0.5) }
+        return 0xFF00_0000 | byte(c.redComponent) << 16 | byte(c.greenComponent) << 8 | byte(c.blueComponent)
+    }
+}
