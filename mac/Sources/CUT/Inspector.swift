@@ -23,6 +23,10 @@ struct InspectorContent: View {
                     CaptionsPanel(editor: editor)
                 } else if let box = editor.selectedBox {
                     TextPanel(editor: editor, box: box)
+                } else if let o = editor.selectedOverlayClip {
+                    OverlayPanel(editor: editor, overlay: o)
+                } else if let sound = editor.selectedSoundPiece {
+                    SoundPanel(editor: editor, sound: sound)
                 } else if let index = editor.selected, let clip = editor.selectedClip {
                     ClipPanel(editor: editor, index: index, clip: clip)
                 } else {
@@ -38,6 +42,7 @@ struct InspectorContent: View {
             Text("Nothing selected").font(.headline)
             Text("Click a clip on the timeline to crop, rotate or change its volume.")
             Text("Add words with Text (T) or Captions.")
+            Text("Drag a clip up above the others to show it as a picture-in-picture box. Add music with Add audio.")
             Text("Space plays · S splits · ⌫ deletes · ←/→ steps a frame · ⌘Z undoes")
                 .foregroundStyle(Palette.muted)
         }
@@ -76,16 +81,25 @@ private struct ClipPanel: View {
 
         Group {
             Header("Sound")
-            HStack {
-                SmallButton(clip.muted ? "Unmute" : "Mute", clip.muted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
-                    editor.toggleMute()
+            if clip.soundDetached {
+                DetachedNote(editor: editor, owner: clip.id)
+            } else {
+                HStack {
+                    SmallButton(clip.muted ? "Unmute" : "Mute", clip.muted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
+                        editor.toggleMute()
+                    }
+                    SmallButton("100%", "dial.medium") { editor.setVolume(1); editor.endEditSession() }
+                        .disabled(clip.volume == 1 && !clip.muted)
                 }
-                SmallButton("100%", "dial.medium") { editor.setVolume(1); editor.endEditSession() }
-                    .disabled(clip.volume == 1 && !clip.muted)
+                LabeledSlider("Volume", value: Double(clip.muted ? 0 : clip.volume), range: 0...2,
+                              text: clip.muted ? "Muted" : "\(Int((clip.volume * 100).rounded()))%",
+                              set: { editor.setVolume(Float($0)) }, done: editor.endEditSession)
+                if editor.canDetach(url: clip.url) {
+                    SmallButton("Detach audio", "waveform.badge.minus") { editor.detachSound() }
+                    Text("Puts the sound on its own lane so you can move and trim it separately.")
+                        .font(.system(size: 11)).foregroundStyle(Palette.muted)
+                }
             }
-            LabeledSlider("Volume", value: Double(clip.muted ? 0 : clip.volume), range: 0...2,
-                          text: clip.muted ? "Muted" : "\(Int((clip.volume * 100).rounded()))%",
-                          set: { editor.setVolume(Float($0)) }, done: editor.endEditSession)
         }
 
         Group {
@@ -153,6 +167,164 @@ private struct TextPanel: View {
         }
         Text("Drag its bar on the timeline to move it in time; drag the ends to change how long it shows.")
             .font(.system(size: 11)).foregroundStyle(Palette.muted)
+    }
+}
+
+// MARK: - Overlay
+
+private struct OverlayPanel: View {
+    let editor: Editor
+    let overlay: OverlayClip
+
+    var body: some View {
+        let o = overlay
+        let look = o.look
+        let set = { (key: String?, body: @escaping (inout OverlayClip) -> Void) in editor.updateOverlay(o.id, key: key, body) }
+        PanelTitle("Overlay", subtitle: "\(o.url.lastPathComponent) · \(clock(o.atMs)) – \(clock(o.untilMs))")
+
+        Group {
+            Header("Box")
+            LabeledSlider("Size", value: look.size, range: OverlayLook.minSize...OverlayLook.maxSize,
+                          text: "\(Int((look.size * 100).rounded()))% wide",
+                          set: { v in set("size") { $0.look.size = v } }, done: editor.endEditSession)
+            LabeledSlider("Corners", value: look.corner, range: 0...OverlayLook.maxCorner,
+                          text: look.corner == 0 ? "Square" : "\(Int((look.corner * 200).rounded()))%",
+                          set: { v in set("corner") { $0.look.corner = v } }, done: editor.endEditSession)
+            LabeledSlider("Border", value: look.border, range: 0...OverlayLook.maxBorder,
+                          text: look.border == 0 ? "None" : "\(Int((look.border * Double(ExportSpec.width)).rounded())) px",
+                          set: { v in set("border") { $0.look.border = v } }, done: editor.endEditSession)
+            if look.border > 0 {
+                Swatches(color: look.borderColor) { c in set(nil) { $0.look.borderColor = c } }
+            }
+            LabeledSlider("Shadow", value: look.shadow, range: 0...1,
+                          text: look.shadow == 0 ? "None" : "\(Int((look.shadow * 100).rounded()))%",
+                          set: { v in set("shadow") { $0.look.shadow = v } }, done: editor.endEditSession)
+            HStack {
+                SmallButton("Centre", "align.horizontal.center") { set(nil) { $0.look.x = 0.5 } }
+                SmallButton("Middle", "align.vertical.center") { set(nil) { $0.look.y = 0.5 } }
+            }
+            Text("Drag the box on the preview to move it; pinch to resize.").font(.system(size: 11)).foregroundStyle(Palette.muted)
+        }
+
+        Group {
+            Header("Fade")
+            FadeSliders(fadeIn: look.fadeInMs, fadeOut: look.fadeOutMs, done: editor.endEditSession,
+                        setIn: { v in set("fadein") { $0.look.fadeInMs = v } },
+                        setOut: { v in set("fadeout") { $0.look.fadeOutMs = v } })
+        }
+
+        Group {
+            Header("Frame")
+            HStack {
+                SmallButton("Rotate 90°", "rotate.right") {
+                    set(nil) { $0.framing.quarterTurns = ($0.framing.quarterTurns + 1) % 4; $0.framing.panX = 0; $0.framing.panY = 0 }
+                }
+                SmallButton("Reset", "arrow.counterclockwise") { set(nil) { $0.framing = Framing() } }
+                    .disabled(o.framing.isPlain)
+            }
+            LabeledSlider("Straighten", value: o.framing.angle, range: -Frame.maxAngle...Frame.maxAngle,
+                          text: String(format: "%.1f°", o.framing.angle),
+                          set: { v in set("angle") { $0.framing.angle = Frame.angle(v) } }, done: editor.endEditSession)
+            LabeledSlider("Zoom", value: o.framing.zoom, range: 1...Frame.maxZoom,
+                          text: String(format: "%.1f×", o.framing.zoom),
+                          set: { v in set("zoom") { $0.framing.zoom = v } }, done: editor.endEditSession)
+        }
+
+        Group {
+            Header("Sound")
+            if o.soundDetached {
+                DetachedNote(editor: editor, owner: o.id)
+            } else if editor.canDetach(url: o.url) {
+                Text("An overlay plays silent.").font(.system(size: 11)).foregroundStyle(Palette.muted)
+                SmallButton("Detach audio", "waveform.badge.minus") { editor.detachSound() }
+            } else {
+                Text("This clip has no sound.").font(.system(size: 11)).foregroundStyle(Palette.muted)
+            }
+        }
+
+        Group {
+            Header("Overlay")
+            SmallButton("Delete", "trash") { editor.deleteOverlay(o.id) }
+            Text("Drag its bar to move it in time or to another line, or down onto the clips to put it back in the video. It moves with the clip under its start.")
+                .font(.system(size: 11)).foregroundStyle(Palette.muted)
+        }
+    }
+}
+
+// MARK: - Sound
+
+private struct SoundPanel: View {
+    let editor: Editor
+    let sound: Sound
+
+    var body: some View {
+        let s = sound
+        PanelTitle(s.isMusic ? "Audio" : "Detached sound",
+                   subtitle: "\(s.url.lastPathComponent) · \(clock(s.atMs)) – \(clock(s.untilMs))")
+        if !s.isMusic {
+            Label(s.linked ? "Moves with its clip" : "Moves on its own", systemImage: s.linked ? "link" : "link.badge.plus")
+                .font(.system(size: 11)).foregroundStyle(Palette.muted)
+        }
+
+        Header("Volume")
+        HStack {
+            SmallButton("100%", "dial.medium") { editor.updateSound(s.id) { $0.volume = 1 } }.disabled(s.volume == 1)
+            SmallButton(s.volume == 0 ? "Unmute" : "Mute", s.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill") {
+                editor.updateSound(s.id) { $0.volume = $0.volume == 0 ? 1 : 0 }
+            }
+        }
+        LabeledSlider("Volume", value: Double(s.volume), range: 0...2, text: "\(Int((s.volume * 100).rounded()))%",
+                      set: { v in editor.updateSound(s.id, key: "volume") { $0.volume = Float(v) } }, done: editor.endEditSession)
+
+        Header("Fade")
+        FadeSliders(fadeIn: s.fadeInMs, fadeOut: s.fadeOutMs, done: editor.endEditSession,
+                    setIn: { v in editor.updateSound(s.id, key: "fadein") { $0.fadeInMs = v } },
+                    setOut: { v in editor.updateSound(s.id, key: "fadeout") { $0.fadeOutMs = v } })
+
+        Header(s.isMusic ? "Audio" : "Sound")
+        HStack {
+            if !s.isMusic {
+                SmallButton("Re-attach", "arrow.uturn.up") { editor.reattach(s.id) }.disabled(!editor.canReattach(s))
+            }
+            SmallButton("Delete", "trash") { editor.deleteSound(s.id) }
+        }
+        Text("Drag it to move it in time or to another lane; drag its ends to trim it.")
+            .font(.system(size: 11)).foregroundStyle(Palette.muted)
+    }
+}
+
+/// Shown on a clip or overlay whose sound is on an audio lane.
+private struct DetachedNote: View {
+    let editor: Editor
+    let owner: Int64
+
+    var body: some View {
+        Text("Its sound is on an audio lane.").font(.system(size: 11)).foregroundStyle(Palette.muted)
+        HStack {
+            if let s = editor.detachedSound(of: owner) {
+                SmallButton("Select sound", "waveform") { editor.selectSound(s.id) }
+                SmallButton("Re-attach", "arrow.uturn.up") { editor.reattach(s.id) }
+            }
+        }
+    }
+}
+
+/// Fade in and out, 0–5 s each.
+private struct FadeSliders: View {
+    let fadeIn: Int64
+    let fadeOut: Int64
+    let done: () -> Void
+    let setIn: (Int64) -> Void
+    let setOut: (Int64) -> Void
+
+    var body: some View {
+        let max = Double(OverlayLook.maxFadeMs) / 1000
+        LabeledSlider("Fade in", value: Double(fadeIn) / 1000, range: 0...max,
+                      text: fadeIn == 0 ? "None" : String(format: "%.1f s", Double(fadeIn) / 1000),
+                      set: { setIn(Int64(($0 * 10).rounded() * 100)) }, done: done)
+        LabeledSlider("Fade out", value: Double(fadeOut) / 1000, range: 0...max,
+                      text: fadeOut == 0 ? "None" : String(format: "%.1f s", Double(fadeOut) / 1000),
+                      set: { setOut(Int64(($0 * 10).rounded() * 100)) }, done: done)
     }
 }
 

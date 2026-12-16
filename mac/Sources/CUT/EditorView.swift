@@ -22,11 +22,17 @@ struct RootView: View {
         .overlay { if dropping { dropHint } }
         .dropDestination(for: URL.self) { urls, _ in
             let videos = urls.filter(isVideo)
+            let audio = urls.filter(isAudio)
             editor.add(videos)
-            return !videos.isEmpty
+            if !editor.clips.isEmpty || !videos.isEmpty { editor.addAudio(audio) }
+            return !videos.isEmpty || !audio.isEmpty
         } isTargeted: { dropping = $0 }
-        .fileImporter(isPresented: $editor.importing, allowedContentTypes: [.movie], allowsMultipleSelection: true) { result in
-            if case let .success(urls) = result { editor.add(urls) }
+        // One picker for both (two pickers in one window fight): audio when Add audio opened it.
+        .fileImporter(isPresented: Binding(get: { editor.importing || editor.importingAudio },
+                                           set: { if !$0 { editor.importing = false; editor.importingAudio = false } }),
+                      allowedContentTypes: editor.pickingAudio ? [.audio] : [.movie], allowsMultipleSelection: true) { result in
+            guard case let .success(urls) = result else { return }
+            if editor.pickingAudio { editor.addAudio(urls) } else { editor.add(urls) }
         }
         .alert("Something went wrong", isPresented: Binding(
             get: { editor.problem != nil }, set: { if !$0 { editor.problem = nil } }
@@ -75,6 +81,7 @@ struct RootView: View {
                 case 53:
                     editor.select(nil)
                     editor.selectText(nil)
+                    editor.selectOverlay(nil)
                     editor.captionsOpen = false
                 default: return e
                 }
@@ -134,6 +141,7 @@ struct EditorView: View {
             ToolButton("Delete", "trash") { editor.delete() }.disabled(editor.clips.isEmpty)
             ToolButton("Text", "textformat") { editor.addText() }.disabled(editor.clips.isEmpty)
             ToolButton("Captions", "captions.bubble") { editor.openCaptions() }.disabled(editor.clips.isEmpty)
+            ToolButton("Add audio", "music.note") { editor.importingAudio = true }.disabled(editor.clips.isEmpty)
             if editor.loading > 0 {
                 ProgressView().controlSize(.small).padding(.leading, 8)
             }
@@ -266,6 +274,11 @@ private struct ToolButton: View {
         }
         .buttonStyle(.plain)
     }
+}
+
+func isAudio(_ url: URL) -> Bool {
+    !isVideo(url) && ((try? url.resourceValues(forKeys: [.contentTypeKey]).contentType?.conforms(to: .audio)) == true
+        || UTType(filenameExtension: url.pathExtension)?.conforms(to: .audio) == true)
 }
 
 func isVideo(_ url: URL) -> Bool {

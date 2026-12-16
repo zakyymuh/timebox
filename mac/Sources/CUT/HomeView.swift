@@ -50,7 +50,7 @@ struct HomeView: View {
                     }
                 } isEmpty: { editor.drafts.isEmpty }
 
-                section("Templates", empty: "Right-click a draft and choose Save as Template to reuse its text and caption style.") {
+                section("Templates", empty: "Right-click a draft and choose Save as Template to reuse its text, caption style, overlay box look and music.") {
                     ForEach(editor.templates) { t in
                         TemplateTile(template: t)
                             .onTapGesture { editor.newFromTemplate(t) }

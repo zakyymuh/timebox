@@ -1,10 +1,14 @@
+import AppKit
 import SwiftUI
 import CutCore
 
-/// The clips laid end to end under a playhead fixed in the middle, with a text lane and a caption
-/// lane under them when there are any. Dragging decides by where it starts: a trim handle of the
-/// selected item trims, a clip reorders, a text bar moves (a click selects), anything else scrubs.
-/// A click on the ruler jumps there. Pinch or ⌘-scroll zooms; two-finger scroll scrubs.
+/// The clips laid end to end under a playhead fixed in the middle. Overlay lines sit above them
+/// (the top one is always empty: drop a clip there for a new line), and text rows, the caption
+/// lane and the audio lanes below. Dragging decides by where it starts: a trim handle of the
+/// selected item trims, a clip reorders (or lifts into an overlay when dragged up), an overlay or
+/// sound moves in time and between lanes (an overlay dropped on the clips joins them), a text bar
+/// moves, anything else scrubs. A click on the ruler jumps there. Pinch or ⌘-scroll zooms;
+/// two-finger scroll scrubs.
 struct TimelineView: View {
     @Bindable var editor: Editor
 
@@ -16,24 +20,71 @@ struct TimelineView: View {
     private enum Drag {
         case scrub(fromMs: Int64, ruler: Bool)
         case press(index: Int, grab: CGFloat)
-        case reorder(from: Int, to: Int, x: CGFloat, grab: CGFloat)
+        case reorder(from: Int, to: Int, x: CGFloat, y: CGFloat, grab: CGFloat)
         case trim(index: Int, left: Bool, start: Int64, end: Int64)
         case text(id: Int64, startMs: Int64, moved: Bool)
         case textTrim(id: Int64, left: Bool, start: Int64, end: Int64)
         case caption(id: Int64)
         case captionTrim(id: Int64, left: Bool, start: Int64, end: Int64)
+        case overlay(id: Int64, atMs: Int64, moved: Bool, x: CGFloat, y: CGFloat)
+        case overlayTrim(id: Int64, left: Bool, from: Int64, until: Int64)
+        case sound(id: Int64, atMs: Int64, moved: Bool)
+        case soundTrim(id: Int64, left: Bool, from: Int64, until: Int64)
     }
 
     static let rulerHeight: CGFloat = 22
-    static let stripTop: CGFloat = 30
     static let stripHeight: CGFloat = 58
     static let laneHeight: CGFloat = 22
+    static let lineHeight: CGFloat = 30
+    static let soundHeight: CGFloat = 26
     private let handle: CGFloat = 10
+    /// How near (in points) a dragged piece's ends snap to the playhead and the clip cuts.
+    private let snap: CGFloat = 8
 
-    static func height(_ editor: Editor) -> CGFloat {
-        stripTop + stripHeight + 12 + CGFloat(rows(editor.texts).count) * (laneHeight + 4)
-            + (editor.captions.isEmpty ? 0 : laneHeight + 6)
+    static let textColor = Color(hex: 0xF59E0B)
+    static let captionColor = Color(hex: 0x22C55E)
+    static let overlayColor = Color(hex: 0x8B5CF6)
+    static let musicColor = Color(hex: 0x0EA5A4)
+    static let detachedColor = Color(hex: 0x0284C7)
+
+    /// Where every row sits, top to bottom.
+    struct Layout {
+        let lines: Int
+        let textRows: Int
+        let captions: Bool
+        let soundLanes: Int
+
+        @MainActor init(_ editor: Editor) {
+            lines = Lanes.count(editor.overlays)
+            textRows = TimelineView.rows(editor.texts).count
+            captions = !editor.captions.isEmpty
+            soundLanes = Lanes.count(editor.sounds)
+        }
+
+        static let overlayTop = rulerHeight + 4
+        /// Overlay lines plus the empty one on top.
+        var lineRows: Int { lines + 1 }
+        func lineY(_ line: Int) -> CGFloat { Self.overlayTop + CGFloat(lineRows - 1 - line) * (lineHeight + 3) }
+        /// The line a y falls on (`lines` is the new one on top); nil below the overlay rows.
+        func line(atY y: CGFloat) -> Int? {
+            guard y < stripTop - 2 else { return nil }
+            let row = Int(((y - Self.overlayTop) / (lineHeight + 3)).rounded(.down))
+            return min(max(lineRows - 1 - row, 0), lines)
+        }
+        var stripTop: CGFloat { Self.overlayTop + CGFloat(lineRows) * (lineHeight + 3) + 4 }
+        var textTop: CGFloat { stripTop + stripHeight + 8 }
+        var captionY: CGFloat? { captions ? textTop + CGFloat(textRows) * (laneHeight + 4) : nil }
+        var soundTop: CGFloat { textTop + CGFloat(textRows) * (laneHeight + 4) + (captions ? laneHeight + 6 : 0) + 4 }
+        /// Audio lanes plus an empty one under them (a new lane) once there are any.
+        var soundRows: Int { soundLanes == 0 ? 0 : soundLanes + 1 }
+        func soundY(_ lane: Int) -> CGFloat { soundTop + CGFloat(lane) * (soundHeight + 3) }
+        func soundLane(atY y: CGFloat) -> Int {
+            min(max(Int(((y - soundTop) / (soundHeight + 3)).rounded(.down)), 0), soundLanes)
+        }
+        var height: CGFloat { soundTop + CGFloat(soundRows) * (soundHeight + 3) + 6 }
     }
+
+    @MainActor static func height(_ editor: Editor) -> CGFloat { Layout(editor).height }
 
     /// Text boxes that overlap in time go on separate rows.
     static func rows(_ texts: [TextBox]) -> (row: [Int64: Int], count: Int) {
@@ -50,9 +101,6 @@ struct TimelineView: View {
         }
         return (row, ends.count)
     }
-
-    static let textColor = Color(hex: 0xF59E0B)
-    static let captionColor = Color(hex: 0x22C55E)
 
     var body: some View {
         GeometryReader { geo in
@@ -78,6 +126,7 @@ struct TimelineView: View {
 
     // MARK: Layout
 
+    private var layout: Layout { Layout(editor) }
     private var k: CGFloat { editor.pxPerSecond / 1000 }
 
     private func x(_ ms: Int64, width: CGFloat) -> CGFloat {
@@ -91,21 +140,24 @@ struct TimelineView: View {
     private func rect(_ index: Int, width: CGFloat) -> CGRect {
         let clips = editor.clips
         let start = x(Timeline.startOf(clips, index), width: width)
-        return CGRect(x: start, y: Self.stripTop, width: CGFloat(clips[index].lengthMs) * k, height: Self.stripHeight)
+        return CGRect(x: start, y: layout.stripTop, width: CGFloat(clips[index].lengthMs) * k, height: Self.stripHeight)
     }
 
     private func textY(_ id: Int64, _ rows: [Int64: Int]) -> CGFloat {
-        Self.stripTop + Self.stripHeight + 8 + CGFloat(rows[id] ?? 0) * (Self.laneHeight + 4)
+        layout.textTop + CGFloat(rows[id] ?? 0) * (Self.laneHeight + 4)
     }
 
-    private var captionLaneY: CGFloat? {
-        guard !editor.captions.isEmpty else { return nil }
-        return Self.stripTop + Self.stripHeight + 8 + CGFloat(Self.rows(editor.texts).count) * (Self.laneHeight + 4)
-    }
-
-    private func bar(_ startMs: Int64, _ endMs: Int64, laneY: CGFloat, width: CGFloat) -> CGRect {
+    private func bar(_ startMs: Int64, _ endMs: Int64, laneY: CGFloat, width: CGFloat, height: CGFloat = laneHeight) -> CGRect {
         let a = x(startMs, width: width)
-        return CGRect(x: a, y: laneY, width: max(CGFloat(endMs - startMs) * k, 4), height: Self.laneHeight)
+        return CGRect(x: a, y: laneY, width: max(CGFloat(endMs - startMs) * k, 4), height: height)
+    }
+
+    private func overlayRect(_ o: OverlayClip, width: CGFloat) -> CGRect {
+        bar(o.atMs, o.untilMs, laneY: layout.lineY(o.lane), width: width, height: Self.lineHeight)
+    }
+
+    private func soundRect(_ s: Sound, width: CGFloat) -> CGRect {
+        bar(s.atMs, s.untilMs, laneY: layout.soundY(s.lane), width: width, height: Self.soundHeight)
     }
 
     /// Where the clips sit while one is dragged: the others close up, in their new order.
@@ -122,30 +174,76 @@ struct TimelineView: View {
         return to
     }
 
+    /// The gap between main clips nearest `px`: where a lowered overlay goes in.
+    private func insertIndex(atX px: CGFloat, width: CGFloat) -> Int {
+        var left = x(0, width: width)
+        for (i, clip) in editor.clips.enumerated() {
+            let w = CGFloat(clip.lengthMs) * k
+            if px < left + w / 2 { return i }
+            left += w
+        }
+        return editor.clips.count
+    }
+
+    /// A piece starting at `atMs` and `length` long, nudged so its start or end lands on the
+    /// playhead or a cut between clips when it's within a few points of one.
+    private func snapped(_ atMs: Int64, length: Int64) -> Int64 {
+        var marks: [Int64] = [0, editor.positionMs, editor.totalMs]
+        var t: Int64 = 0
+        for c in editor.clips {
+            t += c.lengthMs
+            marks.append(t)
+        }
+        let reach = Int64(snap / k)
+        var best: (Int64, Int64)?
+        for m in marks {
+            for candidate in [m, m - length] {
+                let d = abs(candidate - atMs)
+                if d <= reach, d < (best?.1 ?? .max) { best = (candidate, d) }
+            }
+        }
+        return best?.0 ?? atMs
+    }
+
     // MARK: Drawing
 
     private func draw(_ ctx: GraphicsContext, _ size: CGSize) {
         drawRuler(ctx, size)
+        drawLines(ctx, size)
         let clips = editor.clips
-        if case let .reorder(from, to, fx, grab) = drag {
+        if case let .reorder(from, to, fx, fy, grab) = drag {
+            let lifting = layout.line(atY: fy) != nil
             var order = Array(clips.indices)
-            order.insert(order.remove(at: from), at: to)
+            if !lifting { order.insert(order.remove(at: from), at: to) }
             var left = x(0, width: size.width)
             for i in order {
+                if lifting && i == from { continue }
                 let w = CGFloat(clips[i].lengthMs) * k
                 if i != from {
-                    drawClip(ctx, clips[i], CGRect(x: left, y: Self.stripTop, width: w, height: Self.stripHeight), size: size)
+                    drawClip(ctx, clips[i], CGRect(x: left, y: layout.stripTop, width: w, height: Self.stripHeight), size: size)
                 }
                 left += w
             }
-            let lifted = CGRect(x: fx - grab, y: Self.stripTop - 4, width: CGFloat(clips[from].lengthMs) * k, height: Self.stripHeight)
+            let lifted: CGRect
+            if let line = layout.line(atY: fy) {
+                lifted = CGRect(x: fx - grab, y: layout.lineY(line), width: CGFloat(clips[from].lengthMs) * k, height: Self.lineHeight)
+            } else {
+                lifted = CGRect(x: fx - grab, y: layout.stripTop - 4, width: CGFloat(clips[from].lengthMs) * k, height: Self.stripHeight)
+            }
             var shadow = ctx
             shadow.addFilter(.shadow(color: .black.opacity(0.3), radius: 6, y: 3))
-            drawClip(shadow, clips[from], lifted, size: size, selected: true)
+            drawClip(shadow, clips[from], lifted, size: size, selected: true, tint: lifting ? Self.overlayColor : nil)
         } else {
             for i in clips.indices {
                 drawClip(ctx, clips[i], rect(i, width: size.width), size: size, selected: i == editor.selected)
             }
+        }
+        if case let .overlay(_, _, true, fx, fy) = drag, lowering(fy) {
+            // Where a lowered overlay will go in.
+            let i = insertIndex(atX: fx, width: size.width)
+            let px = x(Timeline.startOf(clips, i), width: size.width)
+            ctx.fill(Path(roundedRect: CGRect(x: px - 2, y: layout.stripTop - 3, width: 4, height: Self.stripHeight + 6), cornerRadius: 2),
+                     with: .color(Self.overlayColor))
         }
         let rows = Self.rows(editor.texts).row
         for t in editor.texts {
@@ -153,16 +251,22 @@ struct TimelineView: View {
             drawBar(ctx, bar(t.startMs, t.endMs, laneY: textY(t.id, rows), width: size.width), label: label,
                     color: Self.textColor, selected: editor.selectedText == t.id, size: size)
         }
-        if let y = captionLaneY {
+        if let y = layout.captionY {
             for c in editor.captions {
                 drawBar(ctx, bar(c.startMs, c.endMs, laneY: y, width: size.width), label: c.text,
                         color: Self.captionColor, selected: editor.captionsOpen && editor.selectedCaption == c.id, size: size)
             }
         }
+        drawSounds(ctx, size)
         // The playhead.
         let mid = (size.width / 2).rounded()
         ctx.fill(Path(CGRect(x: mid - 1, y: 4, width: 2, height: size.height - 8)), with: .color(Palette.ink))
         ctx.fill(Path(roundedRect: CGRect(x: mid - 5, y: 2, width: 10, height: 8), cornerRadius: 2), with: .color(Palette.ink))
+    }
+
+    /// An overlay dragged this low is over the main clips: dropping it there puts it back in.
+    private func lowering(_ y: CGFloat) -> Bool {
+        layout.line(atY: y) == nil && y <= layout.stripTop + Self.stripHeight + 4
     }
 
     private func drawRuler(_ ctx: GraphicsContext, _ size: CGSize) {
@@ -183,17 +287,85 @@ struct TimelineView: View {
         }
     }
 
-    private func drawClip(_ ctx: GraphicsContext, _ clip: Clip, _ r: CGRect, size: CGSize, selected: Bool = false) {
+    private func drawLines(_ ctx: GraphicsContext, _ size: CGSize) {
+        let l = layout
+        // The empty line on top: where a dragged-up clip starts a new line.
+        let top = CGRect(x: x(0, width: size.width), y: l.lineY(l.lines), width: CGFloat(editor.totalMs) * k, height: Self.lineHeight)
+        ctx.fill(Path(roundedRect: top, cornerRadius: 6), with: .color(Palette.muted.opacity(0.08)))
+        if editor.overlays.isEmpty {
+            ctx.draw(Text("Drag a clip up here to show it as a picture-in-picture box")
+                        .font(.system(size: 11)).foregroundColor(Palette.muted),
+                     at: CGPoint(x: size.width / 2 + 12, y: top.midY), anchor: .leading)
+        }
+        for o in editor.overlays {
+            var r = overlayRect(o, width: size.width)
+            var selected = editor.selectedOverlay == o.id
+            if case let .overlay(id, _, true, _, fy) = drag, id == o.id {
+                selected = true
+                // Over the clips it follows the finger down.
+                if lowering(fy) { r.origin.y = fy - Self.lineHeight / 2 }
+            }
+            let asClip = Clip(id: o.id, url: o.url, sourceMs: o.sourceMs, startMs: o.startMs, endMs: o.endMs,
+                              width: o.width, height: o.height, soundDetached: o.soundDetached)
+            drawClip(ctx, asClip, r, size: size, selected: selected, tint: Self.overlayColor, marks: false)
+        }
+    }
+
+    private func drawSounds(_ ctx: GraphicsContext, _ size: CGSize) {
+        let l = layout
+        guard l.soundLanes > 0 else { return }
+        for lane in 0...l.soundLanes {
+            let r = CGRect(x: x(0, width: size.width), y: l.soundY(lane), width: CGFloat(editor.totalMs) * k, height: Self.soundHeight)
+            ctx.fill(Path(roundedRect: r, cornerRadius: 5), with: .color(Palette.muted.opacity(lane == l.soundLanes ? 0.05 : 0.1)))
+        }
+        for s in editor.sounds {
+            let r = soundRect(s, width: size.width)
+            guard r.maxX >= -handle, r.minX <= size.width + handle else { continue }
+            let box = r.insetBy(dx: 1, dy: 0)
+            let shape = Path(roundedRect: box, cornerRadius: 5)
+            let color = s.isMusic ? Self.musicColor : Self.detachedColor
+            let selected = editor.selectedSound == s.id
+            ctx.fill(shape, with: .color(color.opacity(selected ? 1 : 0.85)))
+            var c = ctx
+            c.clip(to: shape)
+            // The fades, as slopes darkening the corners.
+            for (fade, left) in [(s.fadeInMs, true), (s.fadeOutMs, false)] where fade > 0 {
+                let w = CGFloat(fade) * k
+                var p = Path()
+                if left {
+                    p.move(to: CGPoint(x: box.minX, y: box.minY))
+                    p.addLine(to: CGPoint(x: box.minX + w, y: box.minY))
+                    p.addLine(to: CGPoint(x: box.minX, y: box.maxY))
+                } else {
+                    p.move(to: CGPoint(x: box.maxX, y: box.minY))
+                    p.addLine(to: CGPoint(x: box.maxX - w, y: box.minY))
+                    p.addLine(to: CGPoint(x: box.maxX, y: box.maxY))
+                }
+                p.closeSubpath()
+                c.fill(p, with: .color(.black.opacity(0.28)))
+            }
+            let file = s.url.deletingPathExtension().lastPathComponent
+            let name = s.isMusic ? file : "Sound · \(file)"
+            let icon = s.isMusic ? "music.note" : (s.linked ? "link" : "waveform")
+            let volume = s.volume == 1 ? "" : "  \(Int((s.volume * 100).rounded()))%"
+            c.draw(Text("\(Image(systemName: icon)) \(name)\(volume)").font(.system(size: 11, weight: .medium)).foregroundColor(.white),
+                   at: CGPoint(x: max(box.minX, 0) + (selected ? handle + 4 : 6), y: box.midY), anchor: .leading)
+            if selected { drawSelection(ctx, shape, box) }
+        }
+    }
+
+    private func drawClip(_ ctx: GraphicsContext, _ clip: Clip, _ r: CGRect, size: CGSize, selected: Bool = false,
+                          tint: Color? = nil, marks showMarks: Bool = true) {
         guard r.maxX >= -handle, r.minX <= size.width + handle else { return }
         let box = r.insetBy(dx: 1, dy: 0)
         let shape = Path(roundedRect: box, cornerRadius: 6)
         var c = ctx
         c.clip(to: shape)
-        c.fill(shape, with: .color(Palette.muted.opacity(0.35)))
+        c.fill(shape, with: .color((tint ?? Palette.muted).opacity(0.35)))
 
         // Filmstrip: tiles the shape of the clip, each showing the second it starts at.
         let aspect = min(max(CGFloat(clip.width) / CGFloat(max(clip.height, 1)), 0.5), 1.8)
-        let tile = Self.stripHeight * aspect
+        let tile = box.height * aspect
         let images = editor.frames[clip.url] ?? []
         var tx = box.minX
         if tx < -tile { tx += ((-tile - tx) / tile).rounded(.down) * tile }
@@ -205,10 +377,15 @@ struct TimelineView: View {
             }
             tx += tile
         }
+        if let tint { c.stroke(shape, with: .color(tint), lineWidth: 3) }
         // Little marks for what was changed on this clip.
         var marks: [String] = []
-        if !clip.framing.isPlain { marks.append("crop") }
-        if clip.muted { marks.append("speaker.slash.fill") } else if clip.volume != 1 { marks.append("speaker.wave.2.fill") }
+        if showMarks {
+            if !clip.framing.isPlain { marks.append("crop") }
+            if clip.soundDetached { marks.append("waveform.badge.minus") }
+            else if clip.muted { marks.append("speaker.slash.fill") }
+            else if clip.volume != 1 { marks.append("speaker.wave.2.fill") }
+        }
         for (n, mark) in marks.enumerated() {
             let p = CGPoint(x: box.minX + 14 + CGFloat(n) * 18, y: box.maxY - 11)
             c.fill(Path(ellipseIn: CGRect(x: p.x - 8, y: p.y - 8, width: 16, height: 16)), with: .color(.black.opacity(0.55)))
@@ -253,14 +430,14 @@ struct TimelineView: View {
         case let .scrub(fromMs, _):
             if abs(dx) > 2 { editor.scrub(to: fromMs - delta) }
         case let .press(index, grab):
-            if abs(dx) > 4 {
+            if abs(dx) > 4 || abs(v.translation.height) > 8 {
                 editor.pause()
                 editor.select(index)
-                drag = .reorder(from: index, to: index, x: v.location.x, grab: grab)
+                drag = .reorder(from: index, to: index, x: v.location.x, y: v.location.y, grab: grab)
             }
-        case let .reorder(from, _, _, grab):
+        case let .reorder(from, _, _, _, grab):
             let to = reorderTarget(from: from, fingerX: v.location.x, grab: grab, width: width)
-            drag = .reorder(from: from, to: to, x: v.location.x, grab: grab)
+            drag = .reorder(from: from, to: to, x: v.location.x, y: v.location.y, grab: grab)
         case let .trim(index, left, start, end):
             if left {
                 editor.trim(index, startMs: start + delta, endMs: end, left: true)
@@ -277,6 +454,24 @@ struct TimelineView: View {
             editor.trimText(id, startMs: left ? start + delta : start, endMs: left ? end : end + delta)
         case let .captionTrim(id, left, start, end):
             editor.trimCaption(id, startMs: left ? start + delta : start, endMs: left ? end : end + delta)
+        case let .overlay(id, atMs, moved, _, _):
+            guard moved || abs(dx) > 4 || abs(v.translation.height) > 6,
+                  let o = editor.overlays.first(where: { $0.id == id }) else { return }
+            drag = .overlay(id: id, atMs: atMs, moved: true, x: v.location.x, y: v.location.y)
+            if let line = layout.line(atY: v.location.y) {
+                editor.moveOverlay(id, atMs: snapped(atMs + delta, length: o.lengthMs), line: line)
+            }
+        case let .overlayTrim(id, left, from, until):
+            editor.trimOverlay(id, fromMs: left ? snapped(from + delta, length: 0) : from,
+                               untilMs: left ? until : snapped(until + delta, length: 0))
+        case let .sound(id, atMs, moved):
+            guard moved || abs(dx) > 4 || abs(v.translation.height) > 6,
+                  let s = editor.sounds.first(where: { $0.id == id }) else { return }
+            drag = .sound(id: id, atMs: atMs, moved: true)
+            editor.moveSound(id, atMs: snapped(atMs + delta, length: s.lengthMs), lane: layout.soundLane(atY: v.location.y))
+        case let .soundTrim(id, left, from, until):
+            editor.trimSound(id, fromMs: left ? snapped(from + delta, length: 0) : from,
+                             untilMs: left ? until : snapped(until + delta, length: 0))
         case .caption, nil:
             break
         }
@@ -292,6 +487,26 @@ struct TimelineView: View {
 
     private func begin(_ at: CGPoint, width: CGFloat) -> Drag {
         if at.y < Self.rulerHeight { return .scrub(fromMs: editor.positionMs, ruler: true) }
+        // Overlays.
+        if let o = editor.selectedOverlayClip, let left = nearEdge(at, overlayRect(o, width: width)) {
+            editor.pause()
+            return .overlayTrim(id: o.id, left: left, from: o.atMs, until: o.untilMs)
+        }
+        if let o = editor.overlays.first(where: { overlayRect($0, width: width).contains(at) }) {
+            editor.pause()
+            editor.selectOverlay(o.id)
+            return .overlay(id: o.id, atMs: o.atMs, moved: false, x: at.x, y: at.y)
+        }
+        // Sounds.
+        if let s = editor.selectedSoundPiece, let left = nearEdge(at, soundRect(s, width: width)) {
+            editor.pause()
+            return .soundTrim(id: s.id, left: left, from: s.atMs, until: s.untilMs)
+        }
+        if let s = editor.sounds.first(where: { soundRect($0, width: width).contains(at) }) {
+            editor.pause()
+            editor.selectSound(s.id)
+            return .sound(id: s.id, atMs: s.atMs, moved: false)
+        }
         let rows = Self.rows(editor.texts).row
         if let box = editor.selectedBox,
            let left = nearEdge(at, bar(box.startMs, box.endMs, laneY: textY(box.id, rows), width: width)) {
@@ -302,7 +517,7 @@ struct TimelineView: View {
             editor.selectText(t.id)
             return .text(id: t.id, startMs: t.startMs, moved: false)
         }
-        if let y = captionLaneY, y...(y + Self.laneHeight) ~= at.y {
+        if let y = layout.captionY, y...(y + Self.laneHeight) ~= at.y {
             if editor.captionsOpen, let id = editor.selectedCaption, let c = editor.captions.first(where: { $0.id == id }),
                let left = nearEdge(at, bar(c.startMs, c.endMs, laneY: y, width: width)) {
                 editor.pause()
@@ -334,12 +549,18 @@ struct TimelineView: View {
                 } else {
                     editor.select(nil)
                     editor.selectText(nil)
+                    editor.selectOverlay(nil)
                 }
             }
         case let .press(index, _):
             editor.select(editor.selected == index ? nil : index)
-        case let .reorder(from, to, _, _):
-            editor.move(from: from, to: to)
+        case let .reorder(from, to, fx, fy, grab):
+            if let line = layout.line(atY: fy), editor.clips.indices.contains(from) {
+                let at = ms(atX: fx - grab, width: width)
+                editor.liftClip(from, atMs: snapped(at, length: editor.clips[from].lengthMs), line: line)
+            } else {
+                editor.move(from: from, to: to)
+            }
         case let .trim(index, left, _, _):
             shiftMs = 0
             editor.endTrim(index, left: left)
@@ -347,6 +568,16 @@ struct TimelineView: View {
             editor.openCaptions()
             editor.selectedCaption = id
             if let c = editor.captions.first(where: { $0.id == id }) { editor.scrub(to: c.startMs) }
+        case let .overlay(id, _, true, fx, fy):
+            if lowering(fy) {
+                editor.lowerOverlay(id, toIndex: insertIndex(atX: fx, width: width))
+            } else {
+                editor.endPieceDrag()
+            }
+        case .overlayTrim, .sound(_, _, true), .soundTrim:
+            editor.endPieceDrag()
+        case .overlay, .sound:
+            break
         case .text, .textTrim, .captionTrim:
             editor.endEditSession()
         case nil:

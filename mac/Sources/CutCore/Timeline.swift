@@ -17,10 +17,12 @@ public struct Clip: Equatable, Identifiable, Codable, Sendable {
     /// 0...2, 1 = as filmed.
     public var volume: Float
     public var muted: Bool
+    /// Its sound was detached onto an audio lane, so the clip itself plays silent.
+    public var soundDetached: Bool
 
     public init(id: Int64, url: URL, sourceMs: Int64, startMs: Int64 = 0, endMs: Int64? = nil,
                 frameRate: Float = 30, width: Int = 1080, height: Int = 1920,
-                framing: Framing = Framing(), volume: Float = 1, muted: Bool = false) {
+                framing: Framing = Framing(), volume: Float = 1, muted: Bool = false, soundDetached: Bool = false) {
         self.id = id
         self.url = url
         self.sourceMs = sourceMs
@@ -32,10 +34,32 @@ public struct Clip: Equatable, Identifiable, Codable, Sendable {
         self.framing = framing
         self.volume = volume
         self.muted = muted
+        self.soundDetached = soundDetached
     }
 
-    /// What the sound is played at: 0 when muted.
-    public var gain: Float { muted ? 0 : min(max(volume, 0), 2) }
+    enum CodingKeys: String, CodingKey {
+        case id, url, sourceMs, startMs, endMs, frameRate, width, height, framing, volume, muted, soundDetached
+    }
+
+    /// Drafts saved before sound could be detached have no `soundDetached`.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int64.self, forKey: .id)
+        url = try c.decode(URL.self, forKey: .url)
+        sourceMs = try c.decode(Int64.self, forKey: .sourceMs)
+        startMs = try c.decode(Int64.self, forKey: .startMs)
+        endMs = try c.decode(Int64.self, forKey: .endMs)
+        frameRate = try c.decode(Float.self, forKey: .frameRate)
+        width = try c.decode(Int.self, forKey: .width)
+        height = try c.decode(Int.self, forKey: .height)
+        framing = try c.decode(Framing.self, forKey: .framing)
+        volume = try c.decode(Float.self, forKey: .volume)
+        muted = try c.decode(Bool.self, forKey: .muted)
+        soundDetached = try c.decodeIfPresent(Bool.self, forKey: .soundDetached) ?? false
+    }
+
+    /// What the sound is played at: 0 when muted or detached.
+    public var gain: Float { muted || soundDetached ? 0 : min(max(volume, 0), 2) }
 
     public var lengthMs: Int64 { endMs - startMs }
 }

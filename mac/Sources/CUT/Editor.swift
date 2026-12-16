@@ -33,8 +33,18 @@ final class Editor {
     private(set) var selectedText: Int64?
     var captionsOpen = false
     var selectedCaption: Int64?
+    private(set) var selectedOverlay: Int64?
+    private(set) var selectedSound: Int64?
     /// Snap guides while a text is dragged on the preview.
     var guides: (vertical: Bool, horizontal: Bool) = (false, false)
+    /// While a text or box is dragged: the Reels/TikTok safe zone shows, with the lines it's
+    /// stuck to (magnet) and the lines it pokes out past.
+    var safeZone: (shown: Bool, stuck: Set<SafeZone.Edge>, outside: Set<SafeZone.Edge>) = (false, [], [])
+    var importingAudio = false {
+        didSet { if importingAudio { pickingAudio = true } }
+    }
+    /// What the open file picker is for (it outlives `importing`/`importingAudio` being reset).
+    private(set) var pickingAudio = false
 
     private(set) var positionMs: Int64 = 0
     private(set) var playing = false
@@ -45,7 +55,9 @@ final class Editor {
     private(set) var loading = 0
     private(set) var listening: Listening = .idle
     var problem: String?
-    var importing = false
+    var importing = false {
+        didSet { if importing { pickingAudio = false } }
+    }
     var timelineHovered = false
     var speechLocale: String = UserDefaults.standard.string(forKey: "speechLocale") ?? "en-US" {
         didSet { UserDefaults.standard.set(speechLocale, forKey: "speechLocale") }
@@ -56,6 +68,9 @@ final class Editor {
 
     @ObservationIgnored let player = AVPlayer()
     @ObservationIgnored private var sources: [URL: Source] = [:]
+    /// Audio files on the audio lanes (a clip's own sound comes from its `Source`).
+    @ObservationIgnored private var soundFiles: [URL: (asset: AVURLAsset, track: AVAssetTrack)] = [:]
+    private var soundTracks: [URL: AVAssetTrack] { soundFiles.mapValues(\.track) }
     @ObservationIgnored private var recipe: Recipe?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var statusObserver: NSKeyValueObservation?
@@ -120,6 +135,7 @@ final class Editor {
         let before = edit
         var next = edit
         body(&next)
+        next = next.settled(first: settleFirst)
         guard next != before else { return }
         history.changed(before, next, key: key)
         edit = next
@@ -127,16 +143,21 @@ final class Editor {
         scheduleSave()
     }
 
+    /// The piece being dragged keeps its lane when it lands on another.
+    @ObservationIgnored private var settleFirst: Int64?
+
     /// A drag ended, a field was left: the next change is a new undo step.
     func endEditSession() { history.endSession() }
 
     func undo() {
         guard let previous = history.undo() else { return }
-        let clipsChanged = previous.clips != edit.clips
+        let picture = previous.clips != edit.clips || previous.overlays != edit.overlays || previous.sounds != edit.sounds
         edit = previous
         if let s = selectedText, !edit.texts.contains(where: { $0.id == s }) { selectedText = nil }
         if let c = selectedCaption, !edit.captions.contains(where: { $0.id == c }) { selectedCaption = nil }
-        if clipsChanged { rebuild(keepAt: positionMs) }
+        if let o = selectedOverlay, !edit.overlays.contains(where: { $0.id == o }) { selectedOverlay = nil }
+        if let o = selectedSound, !edit.sounds.contains(where: { $0.id == o }) { selectedSound = nil }
+        if picture { rebuild(keepAt: positionMs) }
         scheduleSave()
     }
 
@@ -180,7 +201,9 @@ final class Editor {
                 // The first clips of a draft aren't an undo step.
                 edit.clips = added
                 if fitTemplate {
+                    // The template's texts and music are cut to the new video's length.
                     edit.texts = Texts.fit(edit.texts, totalMs: totalMs)
+                    edit = edit.settled()
                     fitTemplate = false
                 }
                 scheduleSave()
@@ -203,6 +226,7 @@ final class Editor {
         if selected != nil {
             selectText(nil)
             captionsOpen = false
+            clearPieces()
         }
         endEditSession()
     }
@@ -216,16 +240,15 @@ final class Editor {
     /// New clips for `e`: captions move with the footage they belong to (from `base`'s clips);
     /// texts stay where they are on the timeline, cut at the new end.
     private static func reclip(_ e: inout EditState, _ clips: [Clip], base: EditState) {
-        e.clips = clips
-        e.captions = Captions.follow(base.captions, from: base.clips, to: clips)
-        e.texts = Texts.fit(e.texts, totalMs: Timeline.totalMs(clips))
+        e = e.reclipped(clips, base: base)
     }
 
-    /// Clip edits can make the video shorter: texts and captions past the end go.
+    /// Clip edits can make the video shorter: texts, captions, overlays and sounds past the end go.
     private static func fitted(_ e: inout EditState) {
         let total = Timeline.totalMs(e.clips)
         e.texts = Texts.fit(e.texts, totalMs: total)
         e.captions = Captions.fit(e.captions, totalMs: total)
+        e = e.settled()
     }
 
     func split() {
@@ -233,6 +256,7 @@ final class Editor {
             splitText(id)
             return
         }
+        if selectedOverlay != nil || selectedSound != nil { return }
         guard let spot = Timeline.locate(clips, positionMs) else { return }
         let next = Timeline.split(clips, atMs: positionMs, newId: edit.nextId)
         guard next.count > clips.count else { return }
@@ -244,6 +268,14 @@ final class Editor {
     func delete() {
         if let id = selectedText {
             deleteText(id)
+            return
+        }
+        if let id = selectedOverlay {
+            deleteOverlay(id)
+            return
+        }
+        if let id = selectedSound {
+            deleteSound(id)
             return
         }
         guard let index = target else { return }
@@ -273,8 +305,11 @@ final class Editor {
     func trim(_ index: Int, startMs: Int64, endMs: Int64, left: Bool) {
         guard let from = trimFrom, let base = trimBase, clips.indices.contains(index) else { return }
         change("trim-\(clips[index].id)") { e in
-            e.clips = Timeline.trim(e.clips, index, startMs: startMs, endMs: endMs)
-            e.captions = Captions.follow(base.captions, from: base.clips, to: e.clips)
+            let trimmed = Timeline.trim(e.clips, index, startMs: startMs, endMs: endMs)
+            let texts = e.texts
+            e = base.reclipped(trimmed, base: base)
+            // Texts stay put while dragging; they're cut to the new end when the drag ends.
+            e.texts = texts
         }
         let clip = clips[index]
         let edge = left ? clip.startMs : clip.endMs - frameMs
@@ -287,6 +322,7 @@ final class Editor {
         endEditSession()
         guard clips.indices.contains(index) else { return }
         edit.texts = Texts.fit(edit.texts, totalMs: totalMs)
+        edit = edit.settled()
         let start = Timeline.startOf(clips, index)
         rebuild(keepAt: left ? start : start + clips[index].lengthMs - frameMs)
     }
@@ -362,6 +398,7 @@ final class Editor {
         guard edit.texts.contains(where: { $0.id == id }) else { return }
         selected = nil
         captionsOpen = false
+        clearPieces()
         selectedText = id
     }
 
@@ -377,6 +414,7 @@ final class Editor {
         if id != nil {
             selected = nil
             captionsOpen = false
+            clearPieces()
         }
         endEditSession()
     }
@@ -422,6 +460,7 @@ final class Editor {
         guard !clips.isEmpty else { return }
         selectText(nil)
         selected = nil
+        clearPieces()
         captionsOpen = true
     }
 
@@ -598,7 +637,7 @@ final class Editor {
             return
         }
         do {
-            let r = try Recipe.make(clips, sources: sources, size: Self.previewSize, fps: ExportSpec.frameRate(clips))
+            let r = try Recipe.make(edit, sources: sources, sounds: soundTracks, size: Self.previewSize, fps: ExportSpec.frameRate(clips))
             recipe = r
             let item = AVPlayerItem(asset: r.composition)
             item.videoComposition = r.video
@@ -612,19 +651,18 @@ final class Editor {
 
     /// Only the framing changed: new transforms on the same item, then show the frame again.
     private func restylePicture() {
-        guard let r = recipe, let item = player.currentItem,
-              let track = r.composition.tracks(withMediaType: .video).first else { return }
+        guard let r = recipe, let item = player.currentItem else { return }
+        // A box moved to a line the recipe doesn't have yet needs the whole thing remade.
+        guard Lanes.count(edit.overlays) <= r.tracks.lines.count else { return rebuild(keepAt: positionMs) }
         item.videoComposition = Recipe.videoComposition(
-            clips, sources: sources, track: track.trackID, duration: r.composition.duration,
+            edit, sources: sources, tracks: r.tracks, duration: r.composition.duration,
             size: Self.previewSize, fps: ExportSpec.frameRate(clips))
         if !playing { seekPlayer(positionMs) }
     }
 
     private func restyleSound() {
         guard let r = recipe, let item = player.currentItem else { return }
-        let tracks = r.composition.tracks(withMediaType: .audio)
-        guard tracks.count == 2 else { return }
-        item.audioMix = Recipe.audioMix(clips, main: tracks[0], boost: tracks[1])
+        item.audioMix = Recipe.audioMix(edit, tracks: r.tracks)
     }
 
     // MARK: Thumbnails
@@ -675,7 +713,7 @@ final class Editor {
         let exporter = Exporter()
         self.exporter = exporter
         export = .running(0)
-        exporter.start(edit, sources: sources) { [weak self] state in
+        exporter.start(edit, sources: sources, sounds: soundTracks) { [weak self] state in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.export = state
@@ -717,6 +755,7 @@ final class Editor {
         selected = nil
         selectedText = nil
         selectedCaption = nil
+        clearPieces()
         captionsOpen = false
         positionMs = 0
         recipe = nil
@@ -743,8 +782,22 @@ final class Editor {
         draftName = t.name + " · " + Self.stamp("d MMM")
         edit.texts = t.texts
         edit.captionStyle = t.captionStyle
+        edit.look = t.look
+        edit.sounds = t.music ?? []
         fitTemplate = true
         importing = true
+        let music = Set(edit.sounds.map(\.url))
+        Task {
+            var missing: [String] = []
+            for url in music {
+                do { try await loadSound(url) } catch { missing.append(url.lastPathComponent) }
+            }
+            if !missing.isEmpty {
+                edit.sounds.removeAll { soundFiles[$0.url] == nil }
+                problem = "The template's music was moved or deleted, so it was left out: \(missing.joined(separator: ", "))"
+            }
+            if !clips.isEmpty { rebuild(keepAt: positionMs) }
+        }
     }
 
     func open(_ draft: Draft) {
@@ -754,22 +807,28 @@ final class Editor {
         draftCreated = draft.createdAt
         draftExported = draft.exported
         edit = draft.edit
-        let urls = Array(Set(draft.edit.clips.map(\.url)))
+        let urls = Array(Set(draft.edit.clips.map(\.url) + draft.edit.overlays.map(\.url)))
+        let music = Array(Set(draft.edit.sounds.filter(\.isMusic).map(\.url)))
         loading += 1
         Task {
             var missing: [String] = []
             for url in urls {
                 do {
                     let s = try await source(url)
-                    let clip = draft.edit.clips.first { $0.url == url }
-                    makeFrames(url, s, lengthMs: clip?.sourceMs ?? 0)
+                    let length = draft.edit.clips.first { $0.url == url }?.sourceMs ?? draft.edit.overlays.first { $0.url == url }?.sourceMs
+                    makeFrames(url, s, lengthMs: length ?? 0)
                 } catch {
                     missing.append(url.lastPathComponent)
                 }
             }
+            for url in music {
+                do { try await loadSound(url) } catch { missing.append(url.lastPathComponent) }
+            }
             loading -= 1
             if !missing.isEmpty {
                 edit.clips.removeAll { sources[$0.url] == nil }
+                edit.overlays.removeAll { sources[$0.url] == nil }
+                edit.sounds.removeAll { sources[$0.url] == nil && soundFiles[$0.url] == nil }
                 Self.fitted(&edit)
                 problem = "These files were moved or deleted, so their clips were left out: \(missing.joined(separator: ", "))"
             }
@@ -799,8 +858,12 @@ final class Editor {
     }
 
     func saveTemplate(from draft: Draft, name: String) {
+        // The first overlay's look becomes the template's box; added audio files come along.
+        let look = draft.edit.overlays.min { $0.atMs < $1.atMs }?.look ?? draft.edit.look
+        let music = draft.edit.sounds.filter(\.isMusic)
         Store.save(Template(id: UUID().uuidString, name: name.isEmpty ? draft.name : name, createdAt: Date(),
-                            texts: draft.edit.texts, captionStyle: draft.edit.captionStyle))
+                            texts: draft.edit.texts, captionStyle: draft.edit.captionStyle,
+                            look: look, music: music.isEmpty ? nil : music))
         refreshLists()
     }
 
@@ -838,5 +901,288 @@ final class Editor {
         let f = DateFormatter()
         f.dateFormat = format
         return f.string(from: Date())
+    }
+}
+
+// MARK: - Audio lanes and overlays
+
+extension Editor {
+    var overlays: [OverlayClip] { edit.overlays }
+    var sounds: [Sound] { edit.sounds }
+    var selectedOverlayClip: OverlayClip? { selectedOverlay.flatMap { id in edit.overlays.first { $0.id == id } } }
+    var selectedSoundPiece: Sound? { selectedSound.flatMap { id in edit.sounds.first { $0.id == id } } }
+
+    fileprivate func clearPieces() {
+        selectedOverlay = nil
+        selectedSound = nil
+    }
+
+    func selectOverlay(_ id: Int64?) {
+        if id != nil {
+            selectText(nil)
+            selected = nil
+            captionsOpen = false
+        }
+        selectedSound = nil
+        selectedOverlay = id
+        endEditSession()
+    }
+
+    func selectSound(_ id: Int64?) {
+        if id != nil {
+            selectText(nil)
+            selected = nil
+            captionsOpen = false
+        }
+        selectedOverlay = nil
+        selectedSound = id
+        endEditSession()
+    }
+
+    /// The sound detached from clip or overlay `owner`, if it's still around.
+    func detachedSound(of owner: Int64) -> Sound? { edit.sounds.first { $0.from == owner } }
+
+    // MARK: Sound
+
+    /// Moves the selected clip's (or overlay's) sound onto an audio lane, linked to it; the
+    /// picture plays silent.
+    func detachSound() {
+        if let i = selected, clips.indices.contains(i) {
+            let c = clips[i]
+            guard !c.soundDetached, sources[c.url]?.audio != nil else { return }
+            pause()
+            change(refresh: .all) { e in
+                let at = Timeline.startOf(e.clips, i)
+                e.clips[i].soundDetached = true
+                e.sounds.append(Sound(id: e.nextId, url: c.url, sourceMs: c.sourceMs, startMs: c.startMs, endMs: c.endMs,
+                                      atMs: at, lane: Lanes.free(e.sounds, atMs: at, untilMs: at + c.lengthMs),
+                                      volume: c.muted ? 0 : c.volume, from: c.id, linked: true))
+            }
+        } else if let o = selectedOverlayClip {
+            guard !o.soundDetached, sources[o.url]?.audio != nil else { return }
+            pause()
+            change(refresh: .all) { e in
+                guard let i = e.overlays.firstIndex(where: { $0.id == o.id }) else { return }
+                e.overlays[i].soundDetached = true
+                e.sounds.append(Sound(id: e.nextId, url: o.url, sourceMs: o.sourceMs, startMs: o.startMs, endMs: o.endMs,
+                                      atMs: o.atMs, lane: Lanes.free(e.sounds, atMs: o.atMs, untilMs: o.untilMs),
+                                      from: o.id, linked: true))
+            }
+        }
+    }
+
+    func canDetach(url: URL) -> Bool { sources[url]?.audio != nil }
+
+    /// Whether sound `s` can go back into the clip or overlay it came from.
+    func canReattach(_ s: Sound) -> Bool {
+        guard let from = s.from else { return false }
+        return clips.contains { $0.id == from } || overlays.contains { $0.id == from }
+    }
+
+    /// Puts a detached sound back into its clip (or overlay), which plays with sound again.
+    func reattach(_ id: Int64) {
+        guard let s = edit.sounds.first(where: { $0.id == id }), canReattach(s), let from = s.from else { return }
+        pause()
+        change(refresh: .all) { e in
+            e.sounds.removeAll { $0.from == from }
+            if let i = e.clips.firstIndex(where: { $0.id == from }) {
+                e.clips[i].soundDetached = false
+                e.clips[i].volume = s.volume
+                e.clips[i].muted = false
+            }
+            if let i = e.overlays.firstIndex(where: { $0.id == from }) { e.overlays[i].soundDetached = false }
+        }
+        selectedSound = nil
+    }
+
+    func deleteSound(_ id: Int64) {
+        pause()
+        change(refresh: .all) { e in e.sounds.removeAll { $0.id == id } }
+        if selectedSound == id { selectedSound = nil }
+    }
+
+    /// Volume and fades: no rebuild needed, just a new mix.
+    func updateSound(_ id: Int64, key: String? = nil, _ body: (inout Sound) -> Void) {
+        change(key.map { "\($0)-\(id)" }, refresh: .sound) { e in
+            guard let i = e.sounds.firstIndex(where: { $0.id == id }) else { return }
+            body(&e.sounds[i])
+            e.sounds[i].volume = min(max(e.sounds[i].volume, 0), 2)
+        }
+    }
+
+    /// Music, voice-overs, sound effects: onto a free audio lane at the playhead (from the start
+    /// when there's too little video left), cut at the end of the video.
+    func addAudio(_ urls: [URL]) {
+        guard !urls.isEmpty, !clips.isEmpty else { return }
+        loading += urls.count
+        Task {
+            for url in urls {
+                do {
+                    let lengthMs = try await loadSound(url)
+                    guard lengthMs >= Lanes.minMs else { throw CutError("it's too short") }
+                    pause()
+                    let total = totalMs
+                    let at = positionMs <= total - Lanes.minMs ? positionMs : 0
+                    let id = edit.nextId
+                    change(refresh: .all) { e in
+                        let length = min(lengthMs, total - at)
+                        e.sounds.append(Sound(id: id, url: url, sourceMs: lengthMs, startMs: 0, endMs: length, atMs: at,
+                                              lane: Lanes.free(e.sounds, atMs: at, untilMs: at + length)))
+                    }
+                    selectSound(id)
+                } catch {
+                    problem = "Couldn't add \(url.lastPathComponent): \(error.localizedDescription)"
+                }
+                loading -= 1
+            }
+        }
+    }
+
+    /// Loads an audio file's sound once; returns how long it is.
+    @discardableResult
+    fileprivate func loadSound(_ url: URL) async throws -> Int64 {
+        let asset = soundFiles[url]?.asset ?? AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw CutError("it has no sound") }
+        let duration = try await asset.load(.duration)
+        soundFiles[url] = (asset, track)
+        return Int64(duration.seconds * 1000)
+    }
+
+    /// Dragging a sound moves it in time and between lanes; it isn't linked to its clip any more.
+    func moveSound(_ id: Int64, atMs: Int64, lane: Int) {
+        settleFirst = id
+        defer { settleFirst = nil }
+        change("smove-\(id)") { e in
+            e.sounds = Lanes.move(e.sounds, id: id, atMs: atMs, lane: lane, totalMs: e.totalMs)
+                .map { $0.id == id ? { var s = $0; s.linked = false; return s }($0) : $0 }
+        }
+    }
+
+    func trimSound(_ id: Int64, fromMs: Int64, untilMs: Int64) {
+        settleFirst = id
+        defer { settleFirst = nil }
+        change("strim-\(id)") { e in
+            e.sounds = Lanes.trim(e.sounds, id: id, fromMs: fromMs, untilMs: untilMs, totalMs: e.totalMs)
+                .map { $0.id == id ? { var s = $0; s.linked = false; return s }($0) : $0 }
+        }
+    }
+
+    /// A sound or overlay drag ended: the video is remade with the pieces where they now are.
+    func endPieceDrag() {
+        endEditSession()
+        rebuild(keepAt: positionMs)
+    }
+
+    // MARK: Overlays
+
+    /// Clip `index` leaves the main line (which closes up) and becomes an overlay starting at
+    /// `atMs` on overlay line `line`, keeping its sound setting.
+    func liftClip(_ index: Int, atMs: Int64, line: Int) {
+        guard clips.indices.contains(index), clips.count > 1 else {
+            problem = "The video needs at least one clip on the main line."
+            return
+        }
+        pause()
+        settleFirst = clips[index].id
+        defer { settleFirst = nil }
+        let id = clips[index].id
+        change(refresh: .all) { e in
+            let c = e.clips[index]
+            let rest = Timeline.remove(e.clips, index)
+            let total = Timeline.totalMs(rest)
+            let length = min(c.lengthMs, total)
+            let at = min(max(atMs, 0), total - length)
+            var o = OverlayClip(id: c.id, url: c.url, sourceMs: c.sourceMs, startMs: c.startMs, endMs: c.startMs + length,
+                                frameRate: c.frameRate, width: c.width, height: c.height, atMs: at, lane: line,
+                                soundDetached: c.soundDetached)
+            o.look = Self.newLook(e.look, aspect: o.aspect)
+            if let anchor = Pieces.anchor(rest, atMs: at) {
+                o.anchorClip = anchor.clip
+                o.anchorMs = anchor.sourceMs
+            }
+            e = e.reclipped(rest, base: e, adding: [o])
+        }
+        selected = nil
+        selectOverlay(id)
+    }
+
+    /// The template's look if there is one; else a box in the top right of the safe zone.
+    static func newLook(_ template: OverlayLook?, aspect: Double) -> OverlayLook {
+        if let template { return template }
+        var look = OverlayLook()
+        let frame = CGSize(width: ExportSpec.width, height: ExportSpec.height)
+        let h = look.size * frame.width / max(aspect, 0.1) / frame.height
+        look.x = SafeZone.right - look.size / 2
+        look.y = min(SafeZone.top + h / 2, 0.5)
+        return look
+    }
+
+    /// Overlay `id` goes back into the main line before clip `index` (later clips move right).
+    func lowerOverlay(_ id: Int64, toIndex index: Int) {
+        guard let o = overlays.first(where: { $0.id == id }) else { return }
+        pause()
+        let c = Clip(id: o.id, url: o.url, sourceMs: o.sourceMs, startMs: o.startMs, endMs: o.endMs, frameRate: o.frameRate,
+                     width: o.width, height: o.height, soundDetached: o.soundDetached)
+        let at = min(max(index, 0), clips.count)
+        change(refresh: .all) { e in
+            var list = e.clips
+            list.insert(c, at: at)
+            e = e.reclipped(list, base: e, removing: [id])
+        }
+        selectedOverlay = nil
+        select(at)
+    }
+
+    /// Dragging an overlay's bar: a new time and line; it re-anchors to the clip under its start.
+    func moveOverlay(_ id: Int64, atMs: Int64, line: Int) {
+        settleFirst = id
+        defer { settleFirst = nil }
+        change("omove-\(id)") { e in
+            e.overlays = Self.anchored(Lanes.move(e.overlays, id: id, atMs: atMs, lane: line, totalMs: e.totalMs), id, e.clips)
+        }
+    }
+
+    func trimOverlay(_ id: Int64, fromMs: Int64, untilMs: Int64) {
+        settleFirst = id
+        defer { settleFirst = nil }
+        change("otrim-\(id)") { e in
+            e.overlays = Self.anchored(Lanes.trim(e.overlays, id: id, fromMs: fromMs, untilMs: untilMs, totalMs: e.totalMs), id, e.clips)
+        }
+    }
+
+    private static func anchored(_ overlays: [OverlayClip], _ id: Int64, _ clips: [Clip]) -> [OverlayClip] {
+        overlays.map { o in
+            guard o.id == id, let a = Pieces.anchor(clips, atMs: o.atMs) else { return o }
+            var n = o
+            n.anchorClip = a.clip
+            n.anchorMs = a.sourceMs
+            return n
+        }
+    }
+
+    /// The box's look or framing: only the picture settings change.
+    func updateOverlay(_ id: Int64, key: String? = nil, _ body: (inout OverlayClip) -> Void) {
+        change(key.map { "\($0)-\(id)" }, refresh: .picture) { e in
+            guard let i = e.overlays.firstIndex(where: { $0.id == id }) else { return }
+            body(&e.overlays[i])
+            e.overlays[i].look = e.overlays[i].look.clamped()
+            e.overlays[i].framing.zoom = min(max(e.overlays[i].framing.zoom, 1), Frame.maxZoom)
+        }
+        // Crop changes are made on the frame you're looking at.
+        if let o = overlays.first(where: { $0.id == id }), !o.plays(at: positionMs), !playing { seek(o.atMs) }
+    }
+
+    func deleteOverlay(_ id: Int64) {
+        pause()
+        change(refresh: .all) { e in e.overlays.removeAll { $0.id == id } }
+        if selectedOverlay == id { selectedOverlay = nil }
+    }
+
+    /// The overlay box on top at the playhead under `point` (a fraction of the frame), if any.
+    func overlayAt(_ point: CGPoint) -> OverlayClip? {
+        let frame = CGSize(width: 1, height: 1)
+        return overlays.filter { $0.plays(at: positionMs) }
+            .sorted { $0.lane > $1.lane }
+            .first { $0.box(in: frame).insetBy(dx: -0.01, dy: -0.01).contains(point) }
     }
 }

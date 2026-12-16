@@ -59,9 +59,40 @@ Hidden dev modes, handy from Terminal:
 - Text and captions are drawn by one renderer (`Overlay.swift`) for both the preview and the
   export, so they match.
 
+## Batch 5: audio lanes, overlays, safe zone (done)
+
+- **Detach audio** (clip or overlay inspector, or Video › Detach Audio): the clip's sound moves onto
+  an audio lane under the timeline and the picture plays silent. It stays **linked**, moving,
+  trimming, splitting and deleting with its clip, until you drag or trim the sound piece itself.
+  Re-attach puts it back.
+- **Add audio** (toolbar, ⇧⌘O, or drop an audio file): music, voice-overs and sound effects go on a
+  free audio lane at the playhead, cut at the end of the video. Shorter than the video, it just ends.
+- **Audio lanes** appear as needed: pieces never overlap on one lane (an overlapping one goes to the
+  next lane, a new one if needed) and empty lanes close up. Drag a piece in time or onto another
+  lane (the empty lane under them makes a new one); drag its ends to trim. Each has volume 0–200%
+  and fade in/out (0–5 s, drawn as slopes on the piece).
+- **Overlays** (picture-in-picture): drag a clip up off the main line onto an overlay line (the
+  empty line on top makes a new one). The main line closes up. Drag an overlay back down onto the
+  clips to put it back in between them. Higher lines draw on top. An overlay is anchored to the
+  main clip under its start and moves with that footage (deleted with it); dragging re-anchors it.
+  Overlays play silent: Detach audio brings their sound onto a lane.
+- **Box look**: drag the box on the preview, pinch to resize; size, corners, border (width +
+  colour), shadow, fade in/out, and crop (rotate, straighten, zoom) in the inspector.
+- **Safe zone magnet**: while you drag a text or a box on the preview, the area Instagram Reels and
+  TikTok leave clear of their buttons shows as a dashed box (60 px left, 140 px right, 250 px top,
+  480 px bottom of 1080×1920). An edge that comes near a line sticks to it (yellow, with a trackpad
+  tick); drag on past to let go. Lines the item pokes out past turn red.
+- **Templates** also keep the overlay look (the first overlay's, used for new overlays) and the
+  added audio files (same lane and volume, cut to the new video's length).
+- Rendering: `Compositor.swift` is a custom `AVVideoCompositing` (Core Image) that draws the main
+  picture and every box for both the preview and the export. Each overlay line is a video track and
+  each audio lane a pair of audio tracks (main + boost) in the composition (`Recipe.make`).
+- `CUT --export --demo a.mov b.mov c.mov music.m4a` exercises all of it headless.
+
 ## Layout
 
-- `Sources/CutCore` — clip rules (move, trim, split, locate), ported from `:core`'s cut package.
+- `Sources/CutCore` — clip rules (move, trim, split, locate), ported from `:core`'s cut package;
+  `Lanes.swift` has the audio-lane/overlay rules (settle, follow, anchors) and the safe zone.
 - `Sources/CUT/Recipe.swift` — clips → AVMutableComposition + video composition (fill transform).
 - `Sources/CUT/Exporter.swift` — reader → writer encode (the presets can't set the bitrate).
 - `Sources/CUT/Editor.swift` — observable state, player, exact chase-seeking, thumbnails.

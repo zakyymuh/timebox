@@ -40,7 +40,8 @@ public enum Frame {
     public static let maxZoom = 5.0
     public static let maxAngle = 45.0
 
-    public static func window(_ w: Int, _ h: Int, _ f: Framing) -> Window {
+    /// `aspect` is the output's width over height: 9:16 for the main video, the box's for an overlay.
+    public static func window(_ w: Int, _ h: Int, _ f: Framing, aspect: Double = Frame.aspect) -> Window {
         let r = f.totalDegrees * .pi / 180
         let c = abs(cos(r)), s = abs(sin(r))
         let W = Double(w), H = Double(h)
@@ -56,12 +57,13 @@ public enum Frame {
 
     /// Moves the window by (`outX`, `outY`) source pixels along the output's axes (y up), clamped
     /// so it stays inside the video.
-    public static func panBy(_ w: Int, _ h: Int, _ f: Framing, outX: Double, outY: Double) -> Framing {
+    public static func panBy(_ w: Int, _ h: Int, _ f: Framing, outX: Double, outY: Double,
+                             aspect: Double = Frame.aspect) -> Framing {
         let r = f.totalDegrees * .pi / 180
         let cr = cos(r), sr = sin(r)
         let mx = outX * cr + outY * sr
         let my = -outX * sr + outY * cr
-        let win = window(w, h, f)
+        let win = window(w, h, f, aspect: aspect)
         let c = abs(cr), s = abs(sr)
         let W = Double(w), H = Double(h)
         let (roomX, roomY) = room(W, H, win.boxW, win.boxH, c, s)
@@ -81,7 +83,8 @@ public enum Frame {
     /// Takes an upright `display`-sized picture (y down, origin top-left) to the `out` frame:
     /// turned, cropped to the window and scaled to fill `out`.
     public static func transform(display: CGSize, _ f: Framing, out: CGSize) -> CGAffineTransform {
-        let win = window(Int(display.width.rounded()), Int(display.height.rounded()), f)
+        let win = window(Int(display.width.rounded()), Int(display.height.rounded()), f,
+                         aspect: out.height > 0 ? Double(out.width / out.height) : aspect)
         let scale = out.height / win.boxH
         return CGAffineTransform(translationX: -display.width / 2, y: -display.height / 2)
             // Counterclockwise on screen is a negative angle when y points down.
