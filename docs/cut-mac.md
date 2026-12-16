@@ -49,6 +49,11 @@ Hidden dev modes, handy from Terminal:
     line rules, style (font, weight, box, colour, spoken-word highlight, position, words per
     line), edit a line's words, Split here, Merge ↑, delete. A green lane on the timeline; drag
     a selected line's ends to retime it.
+- **Captions follow the footage**: reorder, trim, split or delete clips after listening and every
+  word moves with its footage (`Captions.follow`); words whose footage is cut go. Trims re-place
+  from where the drag began, so dragging a handle back brings the words back.
+- **Sound**: the export mixes to 48 kHz stereo itself, so a mono iPhone clip keeps its loudness
+  (it used to lose 3 dB).
 - **Undo**: ⌘Z or the Undo button, 50 steps per open draft; a drag or a run of typing is one step.
 - Plain keys (Space, S, T, ⌫, arrows, Esc) are read only when no text field has focus.
 - Text and captions are drawn by one renderer (`Overlay.swift`) for both the preview and the
@@ -64,5 +69,4 @@ Hidden dev modes, handy from Terminal:
 
 ## Known gaps
 
-- Captions don't follow when clips are reordered or trimmed after listening (as on the phone).
 - A draft whose source files moved opens without those clips (it says which).

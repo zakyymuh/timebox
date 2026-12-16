@@ -200,3 +200,35 @@ public enum Captions {
         }
     }
 }
+
+extension Captions {
+    /// After the clips were reordered, trimmed, split or deleted: every word moves to where its
+    /// footage now plays. Words whose footage was cut out go, and so do lines left empty. A line
+    /// keeps its own length (so manual retimes survive) but never runs into the next one.
+    public static func follow(_ captions: [Caption], from old: [Clip], to new: [Clip]) -> [Caption] {
+        guard !captions.isEmpty, old != new else { return captions }
+        func place(_ ms: Int64) -> Int64? {
+            guard ms >= 0, ms < Timeline.totalMs(old), let spot = Timeline.locate(old, ms) else { return nil }
+            let was = old[spot.index]
+            let covers = { (c: Clip) in c.url == was.url && c.startMs <= spot.sourceMs && spot.sourceMs < c.endMs }
+            // The same clip if it's still there; else the piece of it a split made.
+            guard let j = new.firstIndex(where: { $0.id == was.id && covers($0) }) ?? new.firstIndex(where: covers)
+            else { return nil }
+            return Timeline.startOf(new, j) + spot.sourceMs - new[j].startMs
+        }
+        var lines: [Caption] = captions.compactMap { c in
+            let words = c.words.compactMap { w -> Word? in
+                guard let start = place(w.startMs) else { return nil }
+                return Word(w.text, start, start + max(0, w.endMs - w.startMs))
+            }
+            guard let first = words.first else { return nil }
+            let start = min(place(c.startMs) ?? first.startMs, first.startMs)
+            return Caption(id: c.id, words: words, startMs: start, endMs: start + max(minMs, c.endMs - c.startMs))
+        }
+        lines.sort { $0.startMs < $1.startMs }
+        for i in lines.indices.dropLast() where lines[i].endMs > lines[i + 1].startMs {
+            lines[i].endMs = lines[i + 1].startMs
+        }
+        return fit(lines.filter { $0.endMs > $0.startMs }, totalMs: Timeline.totalMs(new))
+    }
+}

@@ -64,6 +64,9 @@ final class Editor {
     @ObservationIgnored private var seeking = false
     @ObservationIgnored private var pendingSeek: Int64?
     @ObservationIgnored private var trimFrom: Int64?
+    /// The edit as a trim drag began: captions are re-placed from it, so dragging a handle back
+    /// brings back the words it passed over.
+    @ObservationIgnored private var trimBase: EditState?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var draftCreated = Date()
     @ObservationIgnored private var draftExported = false
@@ -210,6 +213,14 @@ final class Editor {
         return Timeline.locate(clips, positionMs)?.index
     }
 
+    /// New clips for `e`: captions move with the footage they belong to (from `base`'s clips);
+    /// texts stay where they are on the timeline, cut at the new end.
+    private static func reclip(_ e: inout EditState, _ clips: [Clip], base: EditState) {
+        e.clips = clips
+        e.captions = Captions.follow(base.captions, from: base.clips, to: clips)
+        e.texts = Texts.fit(e.texts, totalMs: Timeline.totalMs(clips))
+    }
+
     /// Clip edits can make the video shorter: texts and captions past the end go.
     private static func fitted(_ e: inout EditState) {
         let total = Timeline.totalMs(e.clips)
@@ -226,7 +237,7 @@ final class Editor {
         let next = Timeline.split(clips, atMs: positionMs, newId: edit.nextId)
         guard next.count > clips.count else { return }
         pause()
-        change(refresh: .all) { $0.clips = next }
+        change(refresh: .all) { e in Self.reclip(&e, next, base: e) }
         selected = spot.index + 1
     }
 
@@ -239,16 +250,13 @@ final class Editor {
         pause()
         let at = Timeline.startOf(clips, index)
         selected = nil
-        change { e in
-            e.clips = Timeline.remove(e.clips, index)
-            Self.fitted(&e)
-        }
+        change { e in Self.reclip(&e, Timeline.remove(e.clips, index), base: e) }
         rebuild(keepAt: min(positionMs, at))
     }
 
     func move(from: Int, to: Int) {
         guard from != to else { return }
-        change { $0.clips = Timeline.move($0.clips, from: from, to: to) }
+        change { e in Self.reclip(&e, Timeline.move(e.clips, from: from, to: to), base: e) }
         selected = to
         rebuild(keepAt: Timeline.startOf(clips, to))
     }
@@ -259,11 +267,15 @@ final class Editor {
         guard clips.indices.contains(index) else { return }
         pause()
         trimFrom = clips[index].startMs
+        trimBase = edit
     }
 
     func trim(_ index: Int, startMs: Int64, endMs: Int64, left: Bool) {
-        guard let from = trimFrom, clips.indices.contains(index) else { return }
-        change("trim-\(clips[index].id)") { $0.clips = Timeline.trim($0.clips, index, startMs: startMs, endMs: endMs) }
+        guard let from = trimFrom, let base = trimBase, clips.indices.contains(index) else { return }
+        change("trim-\(clips[index].id)") { e in
+            e.clips = Timeline.trim(e.clips, index, startMs: startMs, endMs: endMs)
+            e.captions = Captions.follow(base.captions, from: base.clips, to: e.clips)
+        }
         let clip = clips[index]
         let edge = left ? clip.startMs : clip.endMs - frameMs
         seekPlayer(Timeline.startOf(clips, index) + edge - from)
@@ -271,10 +283,10 @@ final class Editor {
 
     func endTrim(_ index: Int, left: Bool) {
         trimFrom = nil
+        trimBase = nil
         endEditSession()
         guard clips.indices.contains(index) else { return }
         edit.texts = Texts.fit(edit.texts, totalMs: totalMs)
-        edit.captions = Captions.fit(edit.captions, totalMs: totalMs)
         let start = Timeline.startOf(clips, index)
         rebuild(keepAt: left ? start : start + clips[index].lengthMs - frameMs)
     }
