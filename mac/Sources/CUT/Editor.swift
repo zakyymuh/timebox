@@ -48,7 +48,23 @@ final class Editor {
 
     private(set) var positionMs: Int64 = 0
     private(set) var playing = false
-    var pxPerSecond: CGFloat = 60
+    /// Timeline zoom. Zooming keeps the playhead where it is on screen (or the middle when the
+    /// playhead is out of view).
+    var pxPerSecond: CGFloat = 60 {
+        didSet {
+            guard pxPerSecond != oldValue, oldValue > 0 else { return }
+            let old = oldValue / 1000
+            var anchorX = CGFloat(Double(positionMs) - viewStartMs) * old
+            if anchorX < 0 || anchorX > timelineWidth { anchorX = timelineWidth / 2 }
+            let anchorMs = viewStartMs + Double(anchorX / old)
+            viewStartMs = clampView(anchorMs - Double(anchorX / (pxPerSecond / 1000)))
+        }
+    }
+    /// The time at the timeline's left edge: the view scrolls on its own, and the playhead sits
+    /// wherever its time falls in it.
+    var viewStartMs: Double = -400
+    /// How wide the timeline is drawn (set by the view).
+    var timelineWidth: CGFloat = 800
     private(set) var export: ExportState = .idle
     /// One thumbnail per second of each source, filled in as they're made.
     private(set) var frames: [URL: [CGImage?]] = [:]
@@ -107,6 +123,7 @@ final class Editor {
             MainActor.assumeIsolated {
                 guard let self, self.playing, !self.seeking, time.isNumeric else { return }
                 self.positionMs = Int64(time.seconds * 1000)
+                self.followPlayback()
             }
         }
         statusObserver = player.observe(\.timeControlStatus) { [weak self] p, _ in
@@ -587,8 +604,45 @@ final class Editor {
     func seek(_ ms: Int64) {
         let target = min(max(ms, 0), max(totalMs - 1, 0))
         positionMs = target
+        revealPlayhead()
         seekPlayer(target)
     }
+
+    // MARK: Timeline view
+
+    private var msPerPx: Double { 1000 / Double(pxPerSecond) }
+
+    /// The view can scroll from a little before the start to where the end sits mid-view.
+    private func clampView(_ start: Double) -> Double {
+        let half = Double(timelineWidth) / 2 * msPerPx
+        let lower = -half
+        return min(max(start, lower), max(Double(totalMs) - half, lower))
+    }
+
+    /// Scrolls the timeline by `ms` (positive shows later times); returns how far it went.
+    @discardableResult
+    func panView(byMs ms: Double) -> Double {
+        let before = viewStartMs
+        viewStartMs = clampView(viewStartMs + ms)
+        return viewStartMs - before
+    }
+
+    /// The playhead landed out of view (a jump, an undo, the arrow keys): bring it in.
+    private func revealPlayhead() {
+        let x = (Double(positionMs) - viewStartMs) / msPerPx
+        guard timelineWidth > 0, x < 0 || x > Double(timelineWidth) else { return }
+        viewStartMs = clampView(Double(positionMs) - Double(timelineWidth) * 0.3 * msPerPx)
+    }
+
+    /// While playing, the view turns the page when the playhead reaches the right edge.
+    private func followPlayback() {
+        let x = (Double(positionMs) - viewStartMs) / msPerPx
+        guard timelineWidth > 0, x > Double(timelineWidth) - 24 || x < 0 else { return }
+        viewStartMs = clampView(Double(positionMs) - Double(timelineWidth) * 0.1 * msPerPx)
+    }
+
+    /// The start of a fresh view: time 0 a little in from the left.
+    private func homeView() { viewStartMs = -24 * msPerPx }
 
     /// Exact seeks, one at a time: while one runs, only the newest target waits, so fast scrubbing
     /// never queues up a backlog.
@@ -620,7 +674,8 @@ final class Editor {
         var dx = abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) ? e.scrollingDeltaX : e.scrollingDeltaY
         if !e.hasPreciseScrollingDeltas { dx *= 8 }
         guard dx != 0 else { return }
-        scrub(to: positionMs - Int64(dx / pxPerSecond * 1000))
+        // Pans the view; the playhead stays on its time.
+        panView(byMs: -Double(dx) * msPerPx)
     }
 
     func zoom(by factor: CGFloat) {
@@ -706,14 +761,40 @@ final class Editor {
 
     // MARK: Export
 
+    /// Asks where to save (starting in the last folder used, Movies › CUT at first), then exports.
     func startExport() {
         guard canExport else { return }
         pause()
         selectText(nil)
+        let panel = NSSavePanel()
+        panel.title = "Export video"
+        panel.prompt = "Export"
+        panel.allowedContentTypes = [.mpeg4Movie]
+        panel.canCreateDirectories = true
+        panel.nameFieldStringValue = Exporter.defaultName()
+        if let last = UserDefaults.standard.url(forKey: "exportFolder"),
+           FileManager.default.fileExists(atPath: last.path) {
+            panel.directoryURL = last
+        } else {
+            panel.directoryURL = try? Exporter.defaultFolder()
+        }
+        let done = { [weak self] (response: NSApplication.ModalResponse) in
+            guard response == .OK, let url = panel.url else { return }
+            UserDefaults.standard.set(url.deletingLastPathComponent(), forKey: "exportFolder")
+            self?.export(to: url)
+        }
+        if let window = NSApp.keyWindow {
+            panel.beginSheetModal(for: window, completionHandler: done)
+        } else {
+            done(panel.runModal())
+        }
+    }
+
+    private func export(to url: URL) {
         let exporter = Exporter()
         self.exporter = exporter
         export = .running(0)
-        exporter.start(edit, sources: sources, sounds: soundTracks) { [weak self] state in
+        exporter.start(edit, sources: sources, sounds: soundTracks, to: url) { [weak self] state in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.export = state
@@ -758,6 +839,7 @@ final class Editor {
         clearPieces()
         captionsOpen = false
         positionMs = 0
+        homeView()
         recipe = nil
         player.replaceCurrentItem(with: nil)
         fitTemplate = false

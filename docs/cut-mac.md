@@ -20,17 +20,21 @@ Hidden dev modes, handy from Terminal:
 ## Batch 1 (done)
 
 - Add clips: ⌘O, the Add clips button, drop onto the window or the Dock icon, or Open With.
-- Timeline with the playhead fixed in the middle; filmstrip thumbnails (one per second).
-  - Drag empty space or two-finger scroll to scrub; a click anywhere on the timeline (ruler,
-    empty space, a clip or any bar) moves the playhead to that time (and selects what was clicked).
+- Timeline with filmstrip thumbnails (one per second). The playhead sits at its time; the view
+  scrolls on its own (two-finger scroll pans it; it pages along while playing, and scrolls to the
+  playhead when it jumps out of view).
+  - Drag empty space or the ruler to scrub (the playhead follows the pointer); a click anywhere on
+    the timeline (ruler, empty space, a clip or any bar) puts the playhead exactly there (and
+    selects what was clicked).
   - Click a clip to select; drag it to reorder.
   - Drag the selected clip's blue handles to trim (the preview shows the frame at the handle).
-  - Pinch, ⌘-scroll, ⌘= / ⌘- or the slider to zoom.
+  - Pinch, ⌘-scroll, ⌘= / ⌘- or the slider to zoom (the playhead stays put on screen).
 - Keys: Space play/pause, S split at playhead, ⌫ delete clip, ←/→ one frame, ⇧←/⇧→ one second,
   ⌘E export.
 - Preview: 9:16, each clip scaled to fill (same recipe as the export, rendered at 720×1280).
 - Export: 1080×1920 H.264 High 15 Mbps, AAC 48 kHz, BT.709 (HDR tone-mapped), 60 fps only if
-  every clip is ~60, else 30. Saved to `~/Movies/CUT/CUT_yyyyMMdd_HHmmss.mp4`.
+  every clip is ~60, else 30. Export asks where to save first: it starts in the last folder used
+  (`~/Movies/CUT` at first) with the name `CUT_yyyyMMdd_HHmmss.mp4`.
 
 ## Batches 2–4 (done)
 

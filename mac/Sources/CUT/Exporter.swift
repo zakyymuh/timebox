@@ -18,7 +18,7 @@ final class Exporter: @unchecked Sendable {
     private var cancelled = false
 
     /// Starts on a background queue; `onState` is called on the main queue.
-    func start(_ edit: EditState, sources: [URL: Source], sounds: [URL: AVAssetTrack] = [:], onState: @escaping (ExportState) -> Void) {
+    func start(_ edit: EditState, sources: [URL: Source], sounds: [URL: AVAssetTrack] = [:], to target: URL? = nil, onState: @escaping (ExportState) -> Void) {
         let clips = edit.clips
         let fps = ExportSpec.frameRate(clips)
         let size = CGSize(width: ExportSpec.width, height: ExportSpec.height)
@@ -26,7 +26,7 @@ final class Exporter: @unchecked Sendable {
         queue.async {
             do {
                 let recipe = try Recipe.make(edit, sources: sources, sounds: sounds, size: size, fps: fps)
-                let out = try Exporter.outputURL()
+                let out = try target ?? Exporter.outputURL()
                 try self.run(recipe, edit, fps: fps, to: out, onState: main)
             } catch {
                 main(.failed(error.localizedDescription))
@@ -47,6 +47,8 @@ final class Exporter: @unchecked Sendable {
         let composition = recipe.composition
         let video = recipe.video
         let reader = try AVAssetReader(asset: composition)
+        // Saving over a file was confirmed in the save panel; the writer won't overwrite by itself.
+        try? FileManager.default.removeItem(at: out)
         let writer = try AVAssetWriter(outputURL: out, fileType: .mp4)
         self.reader = reader
         self.writer = writer
@@ -180,12 +182,22 @@ final class Exporter: @unchecked Sendable {
 
     /// ~/Movies/CUT/CUT_yyyyMMdd_HHmmss.mp4
     static func outputURL() throws -> URL {
+        try defaultFolder().appendingPathComponent(defaultName())
+    }
+
+    /// ~/Movies/CUT, made if it isn't there.
+    static func defaultFolder() throws -> URL {
         let movies = try FileManager.default.url(for: .moviesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         let dir = movies.appendingPathComponent("CUT", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// CUT_yyyyMMdd_HHmmss.mp4
+    static func defaultName() -> String {
         let f = DateFormatter()
         f.dateFormat = "yyyyMMdd_HHmmss"
         f.locale = Locale(identifier: "en_US_POSIX")
-        return dir.appendingPathComponent("CUT_\(f.string(from: Date())).mp4")
+        return "CUT_\(f.string(from: Date())).mp4"
     }
 }
