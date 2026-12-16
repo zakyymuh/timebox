@@ -21,6 +21,9 @@ struct CutApp: App {
                 .keyboardShortcut("n")
                 Button("Add Clips…") { editor.importing = true }
                     .keyboardShortcut("o")
+                Button("Add Audio…") { editor.importingAudio = true }
+                    .keyboardShortcut("o", modifiers: [.command, .shift])
+                    .disabled(editor.clips.isEmpty)
                 Divider()
                 Button("Back to Drafts") { editor.close() }
                     .keyboardShortcut("w", modifiers: [.command, .shift])
@@ -46,6 +49,8 @@ struct CutApp: App {
                 Button("Split at Playhead   (S)") { editor.split() }
                 Button("Add Text   (T)") { editor.addText() }
                 Button("Captions…") { editor.openCaptions() }
+                Button("Detach Audio") { editor.detachSound() }
+                    .disabled(editor.selectedClip == nil && editor.selectedOverlayClip == nil)
                 Button("Delete   (⌫)") { editor.delete() }
                 Divider()
                 Button("Previous Frame   (←)") { editor.step(-1) }

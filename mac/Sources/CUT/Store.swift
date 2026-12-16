@@ -11,13 +11,16 @@ struct Draft: Codable, Identifiable, Equatable {
     var edit: EditState
 }
 
-/// Text boxes and a caption style to start new videos from.
+/// Text boxes, a caption style, an overlay box look and music to start new videos from.
 struct Template: Codable, Identifiable, Equatable {
     var id: String
     var name: String
     var createdAt: Date
     var texts: [TextBox]
     var captionStyle: CaptionStyle
+    /// Older templates have neither.
+    var look: OverlayLook?
+    var music: [Sound]?
 }
 
 /// JSON files in ~/Library/Application Support/CUT/{Drafts,Templates}.

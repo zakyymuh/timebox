@@ -18,14 +18,14 @@ final class Exporter: @unchecked Sendable {
     private var cancelled = false
 
     /// Starts on a background queue; `onState` is called on the main queue.
-    func start(_ edit: EditState, sources: [URL: Source], onState: @escaping (ExportState) -> Void) {
+    func start(_ edit: EditState, sources: [URL: Source], sounds: [URL: AVAssetTrack] = [:], onState: @escaping (ExportState) -> Void) {
         let clips = edit.clips
         let fps = ExportSpec.frameRate(clips)
         let size = CGSize(width: ExportSpec.width, height: ExportSpec.height)
         let main: (ExportState) -> Void = { s in DispatchQueue.main.async { onState(s) } }
         queue.async {
             do {
-                let recipe = try Recipe.make(clips, sources: sources, size: size, fps: fps)
+                let recipe = try Recipe.make(edit, sources: sources, sounds: sounds, size: size, fps: fps)
                 let out = try Exporter.outputURL()
                 try self.run(recipe, edit, fps: fps, to: out, onState: main)
             } catch {

@@ -36,28 +36,45 @@ struct CutError: LocalizedError {
 
 func ms(_ value: Int64) -> CMTime { CMTime(value: value, timescale: 1000) }
 
-/// The clips as one video: every clip cut from its source and laid end to end, each turned and
-/// cropped by its framing into the 9:16 frame, with its volume. The preview plays it and the
-/// export encodes it, so they always agree.
+/// The whole edit as one video: the main clips cut from their sources and laid end to end, each
+/// overlay line on a video track of its own, each audio lane on a pair of audio tracks (the second
+/// plays whatever is over 100%), and the compositor that draws the boxes. The preview plays it and
+/// the export encodes it, so they always agree.
 struct Recipe {
     let composition: AVMutableComposition
     let video: AVMutableVideoComposition
     let audio: AVAudioMix?
+    let tracks: Tracks
 
-    static func make(_ clips: [Clip], sources: [URL: Source], size: CGSize, fps: Int) throws -> Recipe {
+    struct Tracks {
+        var main: CMPersistentTrackID = kCMPersistentTrackID_Invalid
+        /// One per overlay line, lowest first.
+        var lines: [CMPersistentTrackID] = []
+        var mainSound: (AVCompositionTrack, AVCompositionTrack)?
+        /// One pair per audio lane.
+        var lanes: [(AVCompositionTrack, AVCompositionTrack)] = []
+    }
+
+    static func make(_ edit: EditState, sources: [URL: Source], sounds: [URL: AVAssetTrack], size: CGSize, fps: Int) throws -> Recipe {
         let composition = AVMutableComposition()
-        guard let videoTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid),
-              let audioTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid),
-              let boostTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
-        else { throw CutError("Couldn't set up the video") }
+        func track(_ type: AVMediaType) throws -> AVMutableCompositionTrack {
+            guard let t = composition.addMutableTrack(withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid)
+            else { throw CutError("Couldn't set up the video") }
+            return t
+        }
+        var tracks = Tracks()
+        let videoTrack = try track(.video)
+        tracks.main = videoTrack.trackID
+        let audioTrack = try track(.audio)
+        let boostTrack = try track(.audio)
 
         var at = CMTime.zero
         var hasAudio = false
-        for clip in clips {
+        for clip in edit.clips {
             guard let source = sources[clip.url] else { throw CutError("\(clip.url.lastPathComponent) isn't loaded") }
             let range = CMTimeRange(start: ms(clip.startMs), end: ms(clip.endMs))
             try videoTrack.insertTimeRange(range, of: source.video, at: at)
-            if let audio = source.audio {
+            if let audio = source.audio, !clip.soundDetached {
                 try audioTrack.insertTimeRange(range, of: audio, at: at)
                 // The same sound again, played at whatever is over 100%: two copies add up, so
                 // a clip can be made louder than it was filmed.
@@ -69,31 +86,63 @@ struct Recipe {
             }
             at = at + range.duration
         }
-        if !hasAudio {
+        if hasAudio {
+            tracks.mainSound = (audioTrack, boostTrack)
+        } else {
             composition.removeTrack(audioTrack)
             composition.removeTrack(boostTrack)
         }
-        let video = videoComposition(clips, sources: sources, track: videoTrack.trackID, duration: at, size: size, fps: fps)
-        let audio = hasAudio ? audioMix(clips, main: audioTrack, boost: boostTrack) : nil
-        return Recipe(composition: composition, video: video, audio: audio)
+
+        for line in 0..<Lanes.count(edit.overlays) {
+            let t = try track(.video)
+            for o in edit.overlays.filter({ $0.lane == line }).sorted(by: { $0.atMs < $1.atMs }) {
+                guard let source = sources[o.url] else { continue }
+                try t.insertTimeRange(CMTimeRange(start: ms(o.startMs), end: ms(o.endMs)), of: source.video, at: ms(o.atMs))
+            }
+            tracks.lines.append(t.trackID)
+        }
+
+        for lane in 0..<Lanes.count(edit.sounds) {
+            let main = try track(.audio), boost = try track(.audio)
+            for s in edit.sounds.filter({ $0.lane == lane }).sorted(by: { $0.atMs < $1.atMs }) {
+                guard let audio = sources[s.url]?.audio ?? sounds[s.url] else { continue }
+                let range = CMTimeRange(start: ms(s.startMs), end: ms(s.endMs))
+                try main.insertTimeRange(range, of: audio, at: ms(s.atMs))
+                try boost.insertTimeRange(range, of: audio, at: ms(s.atMs))
+            }
+            tracks.lanes.append((main, boost))
+        }
+
+        let video = videoComposition(edit, sources: sources, tracks: tracks, duration: at, size: size, fps: fps)
+        let audio = audioMix(edit, tracks: tracks)
+        return Recipe(composition: composition, video: video, audio: audio, tracks: tracks)
     }
 
-    /// Just the picture settings: cheap to remake while a crop is dragged.
-    static func videoComposition(_ clips: [Clip], sources: [URL: Source], track: CMPersistentTrackID,
+    /// Just the picture settings: cheap to remake while a crop or a box is dragged.
+    static func videoComposition(_ edit: EditState, sources: [URL: Source], tracks: Tracks,
                                  duration: CMTime, size: CGSize, fps: Int) -> AVMutableVideoComposition {
-        let layer = AVMutableVideoCompositionLayerInstruction()
-        layer.trackID = track
-        var at = CMTime.zero
-        for clip in clips {
-            if let source = sources[clip.url] { layer.setTransform(place(source, clip.framing, into: size), at: at) }
-            at = at + ms(clip.lengthMs)
+        var mains: [PicturePlan.Main] = []
+        var at: Int64 = 0
+        for clip in edit.clips {
+            if let source = sources[clip.url] {
+                mains.append(PicturePlan.Main(startMs: at, endMs: at + clip.lengthMs, transform: place(source, clip.framing, into: size)))
+            }
+            at += clip.lengthMs
         }
-        let instruction = AVMutableVideoCompositionInstruction()
-        instruction.timeRange = CMTimeRange(start: .zero, duration: duration)
-        instruction.layerInstructions = [layer]
-        instruction.backgroundColor = CGColor(gray: 0, alpha: 1)
+        var boxes: [PicturePlan.Box] = []
+        for o in edit.overlays.sorted(by: { ($0.lane, $0.atMs) < ($1.lane, $1.atMs) }) {
+            guard let source = sources[o.url], tracks.lines.indices.contains(o.lane) else { continue }
+            let rect = o.box(in: size)
+            let t = place(source, o.framing, into: rect.size)
+                .concatenating(CGAffineTransform(translationX: rect.minX, y: rect.minY))
+            boxes.append(PicturePlan.Box(track: tracks.lines[o.lane], overlay: o, transform: t, rect: rect))
+        }
+        let plan = PicturePlan(size: size, mainTrack: tracks.main, mains: mains, boxes: boxes)
+        let instruction = PlanInstruction(plan, timeRange: CMTimeRange(start: .zero, duration: duration),
+                                          tracks: [tracks.main] + tracks.lines)
 
         let video = AVMutableVideoComposition()
+        video.customVideoCompositorClass = Compositor.self
         video.instructions = [instruction]
         video.renderSize = size
         video.frameDuration = CMTime(value: 1, timescale: CMTimeScale(fps))
@@ -104,19 +153,47 @@ struct Recipe {
         return video
     }
 
-    /// Each clip's volume from where it starts. Cheap to remake while a slider moves.
-    static func audioMix(_ clips: [Clip], main: AVCompositionTrack, boost: AVCompositionTrack) -> AVAudioMix {
-        let mainParams = AVMutableAudioMixInputParameters(track: main)
-        let boostParams = AVMutableAudioMixInputParameters(track: boost)
-        var at = CMTime.zero
-        for clip in clips {
-            mainParams.setVolume(min(clip.gain, 1), at: at)
-            boostParams.setVolume(max(clip.gain - 1, 0), at: at)
-            at = at + ms(clip.lengthMs)
+    /// Each clip's volume from where it starts, and each sound's volume with its fades. Cheap to
+    /// remake while a slider moves.
+    static func audioMix(_ edit: EditState, tracks: Tracks) -> AVAudioMix? {
+        var inputs: [AVAudioMixInputParameters] = []
+        if let (main, boost) = tracks.mainSound {
+            let mainParams = AVMutableAudioMixInputParameters(track: main)
+            let boostParams = AVMutableAudioMixInputParameters(track: boost)
+            var at = CMTime.zero
+            for clip in edit.clips {
+                mainParams.setVolume(min(clip.gain, 1), at: at)
+                boostParams.setVolume(max(clip.gain - 1, 0), at: at)
+                at = at + ms(clip.lengthMs)
+            }
+            inputs += [mainParams, boostParams]
         }
+        for (lane, (main, boost)) in tracks.lanes.enumerated() {
+            let mainParams = AVMutableAudioMixInputParameters(track: main)
+            let boostParams = AVMutableAudioMixInputParameters(track: boost)
+            for s in edit.sounds.filter({ $0.lane == lane }) {
+                ramp(mainParams, s, gain: min(s.gain, 1))
+                ramp(boostParams, s, gain: max(s.gain - 1, 0))
+            }
+            inputs += [mainParams, boostParams]
+        }
+        guard !inputs.isEmpty else { return nil }
         let mix = AVMutableAudioMix()
-        mix.inputParameters = [mainParams, boostParams]
+        mix.inputParameters = inputs
         return mix
+    }
+
+    /// `gain` across the sound, rising from silence over its fade-in and back over its fade-out.
+    private static func ramp(_ p: AVMutableAudioMixInputParameters, _ s: Sound, gain: Float) {
+        let start = s.atMs, end = s.untilMs
+        if s.fadeInMs > 0 {
+            p.setVolumeRamp(fromStartVolume: 0, toEndVolume: gain, timeRange: CMTimeRange(start: ms(start), end: ms(start + s.fadeInMs)))
+        } else {
+            p.setVolume(gain, at: ms(start))
+        }
+        if s.fadeOutMs > 0 {
+            p.setVolumeRamp(fromStartVolume: gain, toEndVolume: 0, timeRange: CMTimeRange(start: ms(end - s.fadeOutMs), end: ms(end)))
+        }
     }
 
     /// Turns the source upright, then applies its framing: rotated, cropped to the 9:16 window

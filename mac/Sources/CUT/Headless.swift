@@ -37,15 +37,40 @@ enum Headless {
         let words = "This little cactus grew from seed in our greenhouse. Look at the stripes!".split(separator: " ")
             .enumerated().map { i, w in Word(String(w), Int64(i) * 350, Int64(i) * 350 + 300) }
         e.captions = Captions.chunk(words, perLine: 1, firstId: 1000)
-        return e
+        // The first clip's sound on its own lane, fading in; the second clip as a boxed overlay.
+        if let first = e.clips.first {
+            e.clips[0].soundDetached = true
+            e.sounds = [Sound(id: 1100, url: first.url, sourceMs: first.sourceMs, startMs: first.startMs, endMs: first.endMs,
+                              atMs: 0, volume: 1.2, fadeInMs: 1000, from: first.id, linked: true)]
+        }
+        if e.clips.count > 2 {
+            let c = e.clips[1]
+            let rest = Timeline.remove(e.clips, 1)
+            var o = OverlayClip(id: c.id, url: c.url, sourceMs: c.sourceMs, startMs: c.startMs,
+                                endMs: c.startMs + min(c.lengthMs, Timeline.totalMs(rest) - 500),
+                                frameRate: c.frameRate, width: c.width, height: c.height, atMs: 500)
+            o.look = OverlayLook(x: 0.62, y: 0.3, size: 0.5, corner: 0.15, border: 0.008, borderColor: 0xFFFF_FFFF,
+                                 shadow: 0.8, fadeInMs: 600, fadeOutMs: 600)
+            o.anchorClip = rest[0].id
+            e = e.reclipped(rest, base: e, adding: [o])
+        }
+        return e.settled()
     }
 
     @MainActor private static func export(_ urls: [URL], demo: Bool) {
         Task {
             do {
                 var sources: [URL: Source] = [:]
+                var sounds: [URL: AVAssetTrack] = [:]
                 var edit = EditState()
-                for (i, url) in urls.enumerated() {
+                let audioOnly = { (u: URL) in ["m4a", "mp3", "wav", "aac", "aiff"].contains(u.pathExtension.lowercased()) }
+                for url in urls where audioOnly(url) {
+                    let asset = AVURLAsset(url: url)
+                    keptAssets.append(asset)
+                    guard let track = try await asset.loadTracks(withMediaType: .audio).first else { continue }
+                    sounds[url] = track
+                }
+                for (i, url) in urls.filter({ !audioOnly($0) }).enumerated() {
                     let source = try await Source.load(url)
                     sources[url] = source
                     let lengthMs = Int64(try await source.asset.load(.duration).seconds * 1000)
@@ -53,9 +78,16 @@ enum Headless {
                                            width: Int(source.display.width), height: Int(source.display.height)))
                 }
                 if demo { edit = demoEdit(edit) }
+                // Audio files go on their own lane from the start, fading out at the end.
+                for (n, (url, track)) in sounds.enumerated() {
+                    let lengthMs = Int64(try await track.load(.timeRange).duration.seconds * 1000)
+                    edit.sounds.append(Sound(id: 2000 + Int64(n), url: url, sourceMs: lengthMs, endMs: lengthMs, atMs: 0,
+                                             lane: 9, volume: 0.5, fadeOutMs: 2000))
+                }
+                edit = edit.settled()
                 let exporter = Exporter()
                 kept = exporter
-                exporter.start(edit, sources: sources) { state in
+                exporter.start(edit, sources: sources, sounds: sounds) { state in
                     switch state {
                     case .done(let url):
                         print("done \(url.path)")
@@ -83,8 +115,14 @@ enum Headless {
             if demo { editor.loadDemo() }
             editor.select(0)
             editor.seek(1200)
+            if demo, let o = editor.overlays.first {
+                editor.selectOverlay(o.id)
+                editor.safeZone = (true, [.right], [.top])
+            }
             try? await Task.sleep(for: .seconds(1))
             write(RootView(editor: editor).frame(width: 1320, height: 900), out)
+            editor.safeZone = (false, [], [])
+            editor.select(0)
             // The three inspector panels side by side.
             func panel() -> some View { InspectorContent(editor: editor).frame(width: 300, height: 1000, alignment: .top).background(Palette.surface) }
             let clipPanel = ImageRenderer(content: panel()).nsImage
@@ -92,14 +130,24 @@ enum Headless {
             let textPanel = ImageRenderer(content: panel()).nsImage
             editor.openCaptions()
             let captionPanel = ImageRenderer(content: panel()).nsImage
+            var more: [NSImage?] = []
+            if let o = editor.overlays.first {
+                editor.selectOverlay(o.id)
+                more.append(ImageRenderer(content: panel()).nsImage)
+            }
+            if let s = editor.sounds.first {
+                editor.selectSound(s.id)
+                more.append(ImageRenderer(content: panel()).nsImage)
+            }
             write(HStack(alignment: .top, spacing: 8) {
-                ForEach([clipPanel, textPanel, captionPanel].compactMap { $0 }, id: \.self) { Image(nsImage: $0) }
+                ForEach(([clipPanel, textPanel, captionPanel] + more).compactMap { $0 }, id: \.self) { Image(nsImage: $0) }
             }, out.deletingPathExtension().appendingPathExtension("panels.png"))
             exit(0)
         }
     }
 
     @MainActor private static var kept: Exporter?
+    @MainActor private static var keptAssets: [AVURLAsset] = []
 
     @MainActor private static func write(_ view: some View, _ out: URL) {
         let renderer = ImageRenderer(content: view)
