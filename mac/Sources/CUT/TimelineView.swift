@@ -598,19 +598,21 @@ struct TimelineView: View {
     private func ended(_ v: DragGesture.Value, width: CGFloat) {
         stopScrolling()
         let moved = abs(v.translation.width) > 2
+        // A click anywhere on the timeline puts the playhead where it landed.
+        let clicked = ms(atX: v.location.x, width: width)
         switch drag {
         case let .scrub(_, ruler):
             if !moved {
-                if ruler {
-                    editor.scrub(to: ms(atX: v.location.x, width: width))
-                } else {
+                if !ruler {
                     editor.select(nil)
                     editor.selectText(nil)
                     editor.selectOverlay(nil)
                 }
+                editor.scrub(to: clicked)
             }
         case let .press(index, _):
             editor.select(editor.selected == index ? nil : index)
+            editor.scrub(to: clicked)
         case let .reorder(from, to, fx, fy, grab):
             if let line = layout.line(atY: fy), editor.clips.indices.contains(from) {
                 let at = ms(atX: fx - grab, width: width)
@@ -624,7 +626,7 @@ struct TimelineView: View {
         case let .caption(id):
             editor.openCaptions()
             editor.selectedCaption = id
-            if let c = editor.captions.first(where: { $0.id == id }) { editor.scrub(to: c.startMs) }
+            editor.scrub(to: clicked)
         case let .overlay(id, _, true, fx, fy):
             if lowering(fy) {
                 editor.lowerOverlay(id, toIndex: insertIndex(atX: fx, width: width))
@@ -634,8 +636,11 @@ struct TimelineView: View {
         case .overlayTrim, .sound(_, _, true), .soundTrim:
             editor.endPieceDrag()
         case .overlay, .sound:
-            break
-        case .text, .textTrim, .captionTrim:
+            editor.scrub(to: clicked)
+        case let .text(_, _, movedText):
+            editor.endEditSession()
+            if !movedText { editor.scrub(to: clicked) }
+        case .textTrim, .captionTrim:
             editor.endEditSession()
         case nil:
             break

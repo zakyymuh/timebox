@@ -21,7 +21,8 @@ Hidden dev modes, handy from Terminal:
 
 - Add clips: ⌘O, the Add clips button, drop onto the window or the Dock icon, or Open With.
 - Timeline with the playhead fixed in the middle; filmstrip thumbnails (one per second).
-  - Drag empty space or two-finger scroll to scrub; click the ruler to jump.
+  - Drag empty space or two-finger scroll to scrub; a click anywhere on the timeline (ruler,
+    empty space, a clip or any bar) moves the playhead to that time (and selects what was clicked).
   - Click a clip to select; drag it to reorder.
   - Drag the selected clip's blue handles to trim (the preview shows the frame at the handle).
   - Pinch, ⌘-scroll, ⌘= / ⌘- or the slider to zoom.
