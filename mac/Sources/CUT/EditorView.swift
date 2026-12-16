@@ -225,7 +225,7 @@ private struct ExportCard: View {
                         Button("Cancel") { editor.cancelExport() }
                     case let .done(url):
                         Image(systemName: "checkmark.circle.fill").font(.system(size: 34)).foregroundStyle(Palette.accent)
-                        Text("Saved to Movies › CUT").font(.headline)
+                        Text("Saved to \(url.deletingLastPathComponent().lastPathComponent)").font(.headline)
                         Text(url.lastPathComponent).foregroundStyle(Palette.muted)
                         HStack {
                             Button("Show in Finder") {

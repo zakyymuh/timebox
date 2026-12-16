@@ -115,6 +115,8 @@ struct TimelineView: View {
         GeometryReader { geo in
             Canvas { ctx, size in draw(ctx, size) }
                 .contentShape(Rectangle())
+                .onAppear { editor.timelineWidth = geo.size.width }
+                .onChange(of: geo.size.width) { editor.timelineWidth = geo.size.width }
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { changed($0, width: geo.size.width) }
@@ -138,12 +140,14 @@ struct TimelineView: View {
     private var layout: Layout { Layout(editor) }
     private var k: CGFloat { editor.pxPerSecond / 1000 }
 
+    private var viewMs: Double { editor.viewStartMs + Double(shiftMs) }
+
     private func x(_ ms: Int64, width: CGFloat) -> CGFloat {
-        width / 2 + CGFloat(ms - (editor.positionMs + shiftMs)) * k
+        CGFloat(Double(ms) - viewMs) * k
     }
 
     private func ms(atX px: CGFloat, width: CGFloat) -> Int64 {
-        editor.positionMs + shiftMs + Int64((px - width / 2) / k)
+        Int64((viewMs + Double(px / k)).rounded())
     }
 
     private func rect(_ index: Int, width: CGFloat) -> CGRect {
@@ -267,8 +271,8 @@ struct TimelineView: View {
             }
         }
         drawSounds(ctx, size)
-        // The playhead.
-        let mid = (size.width / 2).rounded()
+        // The playhead, at its time.
+        let mid = x(editor.positionMs, width: size.width).rounded()
         ctx.fill(Path(CGRect(x: mid - 1, y: 4, width: 2, height: size.height - 8)), with: .color(Palette.ink))
         ctx.fill(Path(roundedRect: CGRect(x: mid - 5, y: 2, width: 10, height: 8), cornerRadius: 2), with: .color(Palette.ink))
     }
@@ -304,7 +308,7 @@ struct TimelineView: View {
         if editor.overlays.isEmpty {
             ctx.draw(Text("Drag a clip up here to show it as a picture-in-picture box")
                         .font(.system(size: 11)).foregroundColor(Palette.muted),
-                     at: CGPoint(x: size.width / 2 + 12, y: top.midY), anchor: .leading)
+                     at: CGPoint(x: max(top.minX, 0) + 12, y: top.midY), anchor: .leading)
         }
         for o in editor.overlays {
             var r = overlayRect(o, width: size.width)
@@ -435,6 +439,7 @@ struct TimelineView: View {
     /// when the finger nears an end, so a handle can be dragged past what's on screen.
     private var scrollsAtEdges: Bool {
         switch drag {
+        case .scrub: (lastDrag.map { abs($0.translation.width) > 2 } ?? false)
         case .reorder, .trim, .textTrim, .captionTrim, .overlayTrim, .soundTrim: true
         // Not until it has actually moved: a click near an end shouldn't scroll.
         case let .text(_, _, moved), let .overlay(_, _, moved, _, _), let .sound(_, _, moved): moved
@@ -456,11 +461,9 @@ struct TimelineView: View {
         guard edgeSpeed != 0, scroller == nil else { return }
         scroller = Task { @MainActor in
             while !Task.isCancelled, edgeSpeed != 0, let v = lastDrag {
-                let target = min(max(editor.positionMs + Int64(edgeSpeed / k), 0), max(editor.totalMs - 1, 0))
-                let step = target - editor.positionMs
+                let step = Int64(editor.panView(byMs: Double(edgeSpeed / k)).rounded())
                 if step == 0 { break }
                 scrolledMs += step
-                editor.scrub(to: target)
                 changed(v, width: width)
                 try? await Task.sleep(for: .milliseconds(16))
             }
@@ -483,8 +486,9 @@ struct TimelineView: View {
         updateEdge(v, width: width)
         let delta = Int64(dx / k) + scrolledMs
         switch drag {
-        case let .scrub(fromMs, _):
-            if abs(dx) > 2 { editor.scrub(to: fromMs - delta) }
+        case let .scrub(_, ruler):
+            // The playhead follows the pointer.
+            if ruler || abs(dx) > 2 { editor.scrub(to: ms(atX: v.location.x, width: width)) }
         case let .press(index, grab):
             if abs(dx) > 4 || abs(v.translation.height) > 8 {
                 editor.pause()
