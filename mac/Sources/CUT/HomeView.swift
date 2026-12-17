@@ -180,14 +180,22 @@ private struct NameSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(title).font(.headline)
-            TextField("Name", text: $name).frame(width: 280).onSubmit(save)
+            TextField("Name", text: $name)
+                .textFieldStyle(.plain)
+                .padding(8)
+                .background(Color.white, in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.muted.opacity(0.4)))
+                .frame(width: 280)
+                .onSubmit(save)
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save", action: save).keyboardShortcut(.defaultAction)
+                CardButton("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                CardButton("Save", main: true, action: save).keyboardShortcut(.defaultAction)
             }
         }
         .padding(20)
+        .background(Palette.surface)
+        .foregroundStyle(Palette.ink)
         .onAppear { name = initial }
     }
 

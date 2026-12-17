@@ -126,10 +126,12 @@ public struct OverlayClip: Laned, Equatable, Codable, Identifiable, Sendable {
     public var soundDetached: Bool
     public var anchorClip: Int64?
     public var anchorMs: Int64
+    public var adjust: Adjust
 
     public init(id: Int64, url: URL, sourceMs: Int64, startMs: Int64 = 0, endMs: Int64? = nil, frameRate: Float = 30,
                 width: Int = 1080, height: Int = 1920, atMs: Int64 = 0, lane: Int = 0, framing: Framing = Framing(),
-                look: OverlayLook = OverlayLook(), soundDetached: Bool = false, anchorClip: Int64? = nil, anchorMs: Int64 = 0) {
+                look: OverlayLook = OverlayLook(), soundDetached: Bool = false, anchorClip: Int64? = nil, anchorMs: Int64 = 0,
+                adjust: Adjust = Adjust()) {
         self.id = id
         self.url = url
         self.sourceMs = sourceMs
@@ -145,6 +147,33 @@ public struct OverlayClip: Laned, Equatable, Codable, Identifiable, Sendable {
         self.soundDetached = soundDetached
         self.anchorClip = anchorClip
         self.anchorMs = anchorMs
+        self.adjust = adjust
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, url, sourceMs, startMs, endMs, frameRate, width, height, atMs, lane, framing, look, soundDetached
+        case anchorClip, anchorMs, adjust
+    }
+
+    /// Overlays saved before colour settings have no `adjust`.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int64.self, forKey: .id)
+        url = try c.decode(URL.self, forKey: .url)
+        sourceMs = try c.decode(Int64.self, forKey: .sourceMs)
+        startMs = try c.decode(Int64.self, forKey: .startMs)
+        endMs = try c.decode(Int64.self, forKey: .endMs)
+        frameRate = try c.decode(Float.self, forKey: .frameRate)
+        width = try c.decode(Int.self, forKey: .width)
+        height = try c.decode(Int.self, forKey: .height)
+        atMs = try c.decode(Int64.self, forKey: .atMs)
+        lane = try c.decode(Int.self, forKey: .lane)
+        framing = try c.decode(Framing.self, forKey: .framing)
+        look = try c.decode(OverlayLook.self, forKey: .look)
+        soundDetached = try c.decode(Bool.self, forKey: .soundDetached)
+        anchorClip = try c.decodeIfPresent(Int64.self, forKey: .anchorClip)
+        anchorMs = try c.decode(Int64.self, forKey: .anchorMs)
+        adjust = try c.decodeIfPresent(Adjust.self, forKey: .adjust) ?? Adjust()
     }
 
     /// Width over height of the box: the source's shape after its quarter turns.

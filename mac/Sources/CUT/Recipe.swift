@@ -125,7 +125,8 @@ struct Recipe {
         var at: Int64 = 0
         for clip in edit.clips {
             if let source = sources[clip.url] {
-                mains.append(PicturePlan.Main(startMs: at, endMs: at + clip.lengthMs, transform: place(source, clip.framing, into: size)))
+                mains.append(PicturePlan.Main(startMs: at, endMs: at + clip.lengthMs, transform: place(source, clip.framing, into: size),
+                                              adjust: clip.adjust))
             }
             at += clip.lengthMs
         }

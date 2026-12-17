@@ -19,10 +19,13 @@ public struct Clip: Equatable, Identifiable, Codable, Sendable {
     public var muted: Bool
     /// Its sound was detached onto an audio lane, so the clip itself plays silent.
     public var soundDetached: Bool
+    /// Brightness, contrast and the other colour settings.
+    public var adjust: Adjust
 
     public init(id: Int64, url: URL, sourceMs: Int64, startMs: Int64 = 0, endMs: Int64? = nil,
                 frameRate: Float = 30, width: Int = 1080, height: Int = 1920,
-                framing: Framing = Framing(), volume: Float = 1, muted: Bool = false, soundDetached: Bool = false) {
+                framing: Framing = Framing(), volume: Float = 1, muted: Bool = false, soundDetached: Bool = false,
+                adjust: Adjust = Adjust()) {
         self.id = id
         self.url = url
         self.sourceMs = sourceMs
@@ -35,13 +38,14 @@ public struct Clip: Equatable, Identifiable, Codable, Sendable {
         self.volume = volume
         self.muted = muted
         self.soundDetached = soundDetached
+        self.adjust = adjust
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, url, sourceMs, startMs, endMs, frameRate, width, height, framing, volume, muted, soundDetached
+        case id, url, sourceMs, startMs, endMs, frameRate, width, height, framing, volume, muted, soundDetached, adjust
     }
 
-    /// Drafts saved before sound could be detached have no `soundDetached`.
+    /// Older drafts have no `soundDetached` or `adjust`.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(Int64.self, forKey: .id)
@@ -56,6 +60,7 @@ public struct Clip: Equatable, Identifiable, Codable, Sendable {
         volume = try c.decode(Float.self, forKey: .volume)
         muted = try c.decode(Bool.self, forKey: .muted)
         soundDetached = try c.decodeIfPresent(Bool.self, forKey: .soundDetached) ?? false
+        adjust = try c.decodeIfPresent(Adjust.self, forKey: .adjust) ?? Adjust()
     }
 
     /// What the sound is played at: 0 when muted or detached.

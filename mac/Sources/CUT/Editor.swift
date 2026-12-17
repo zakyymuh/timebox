@@ -354,6 +354,13 @@ final class Editor {
         change(key.map { "\($0)-\(clips[i].id)" }, refresh: .picture) { $0.clips[i].framing = framing }
     }
 
+    /// Brightness, contrast and the rest for the selected clip; only the picture is redrawn.
+    func setAdjust(_ adjust: Adjust, key: String? = nil) {
+        guard let i = selected else { return }
+        showSelectedClip()
+        change(key.map { "adjust-\($0)-\(clips[i].id)" }, refresh: .picture) { $0.clips[i].adjust = adjust.clamped() }
+    }
+
     func rotate() {
         guard let clip = selectedClip else { return }
         var f = clip.framing
@@ -1176,7 +1183,7 @@ extension Editor {
             let at = min(max(atMs, 0), total - length)
             var o = OverlayClip(id: c.id, url: c.url, sourceMs: c.sourceMs, startMs: c.startMs, endMs: c.startMs + length,
                                 frameRate: c.frameRate, width: c.width, height: c.height, atMs: at, lane: line,
-                                soundDetached: c.soundDetached)
+                                soundDetached: c.soundDetached, adjust: c.adjust)
             o.look = Self.newLook(e.look, aspect: o.aspect)
             if let anchor = Pieces.anchor(rest, atMs: at) {
                 o.anchorClip = anchor.clip
@@ -1204,7 +1211,7 @@ extension Editor {
         guard let o = overlays.first(where: { $0.id == id }) else { return }
         pause()
         let c = Clip(id: o.id, url: o.url, sourceMs: o.sourceMs, startMs: o.startMs, endMs: o.endMs, frameRate: o.frameRate,
-                     width: o.width, height: o.height, soundDetached: o.soundDetached)
+                     width: o.width, height: o.height, soundDetached: o.soundDetached, adjust: o.adjust)
         let at = min(max(index, 0), clips.count)
         change(refresh: .all) { e in
             var list = e.clips

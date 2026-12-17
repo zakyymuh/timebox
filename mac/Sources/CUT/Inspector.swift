@@ -4,11 +4,12 @@ import CutCore
 
 /// The panel beside the preview: what you can change about whatever is selected.
 struct Inspector: View {
+    static let width: CGFloat = 300
     @Bindable var editor: Editor
 
     var body: some View {
         ScrollView { InspectorContent(editor: editor) }
-            .frame(width: 300)
+            .frame(width: Self.width)
             .background(Palette.surface)
     }
 }
@@ -78,6 +79,8 @@ private struct ClipPanel: View {
                           done: editor.endEditSession)
             Text("Drag the picture to move it.").font(.system(size: 11)).foregroundStyle(Palette.muted)
         }
+
+        AdjustSliders(adjust: clip.adjust, done: editor.endEditSession) { key, a in editor.setAdjust(a, key: key) }
 
         Group {
             Header("Sound")
@@ -228,6 +231,10 @@ private struct OverlayPanel: View {
             LabeledSlider("Zoom", value: o.framing.zoom, range: 1...Frame.maxZoom,
                           text: String(format: "%.1f×", o.framing.zoom),
                           set: { v in set("zoom") { $0.framing.zoom = v } }, done: editor.endEditSession)
+        }
+
+        AdjustSliders(adjust: o.adjust, done: editor.endEditSession) { key, a in
+            set(key.map { "adjust-\($0)" }) { $0.adjust = a.clamped() }
         }
 
         Group {
@@ -518,6 +525,46 @@ struct SmallButton: View {
             .opacity(enabled ? 1 : 0.4)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Brightness, contrast and the other colour settings, each shown as -100…100 (or 0…100).
+private struct AdjustSliders: View {
+    let adjust: Adjust
+    let done: () -> Void
+    /// The slider's name (nil for Reset) and the new settings.
+    let set: (String?, Adjust) -> Void
+
+    private static let rows: [(String, WritableKeyPath<Adjust, Double>, Bool)] = [
+        ("Brightness", \.brightness, true), ("Contrast", \.contrast, true), ("Saturation", \.saturation, true),
+        ("Warmth", \.warmth, true), ("Highlights", \.highlights, true), ("Shadows", \.shadows, true),
+        ("Sharpen", \.sharpen, false), ("Vignette", \.vignette, false),
+    ]
+
+    var body: some View {
+        Group {
+            HStack {
+                Header("Adjust")
+                Spacer()
+                if !adjust.isPlain {
+                    Button("Reset") { set(nil, Adjust()); done() }
+                        .font(.system(size: 11))
+                        .buttonStyle(.link)
+                }
+            }
+            ForEach(Self.rows, id: \.0) { name, key, both in
+                let value = adjust[keyPath: key]
+                let shown = Int((value * 100).rounded())
+                LabeledSlider(name, value: value, range: both ? -1...1 : 0...1,
+                              text: shown == 0 ? "0" : (both && shown > 0 ? "+\(shown)" : "\(shown)"),
+                              set: { v in
+                                  var a = adjust
+                                  // Sticks to 0 near the middle, so it's easy to go back to untouched.
+                                  a[keyPath: key] = abs(v) < 0.03 ? 0 : v
+                                  set(name, a)
+                              }, done: done)
+            }
+        }
     }
 }
 

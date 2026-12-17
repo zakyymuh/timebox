@@ -9,7 +9,8 @@ struct CutApp: App {
     var body: some Scene {
         Window("CUT", id: "editor") {
             RootView(editor: editor)
-                .frame(minWidth: 980, minHeight: 680)
+                .frame(minWidth: 1040, minHeight: 680)
+                .preferredColorScheme(.light)
         }
         .defaultSize(width: 1320, height: 900)
         .commands {
@@ -79,6 +80,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.windows.forEach { $0.close() }
             return
         }
+        // CUT is drawn in light colours; in dark mode the system buttons, menus and sheets turned
+        // dark-on-grey and hard to read, so the whole app stays light.
+        NSApp.appearance = NSAppearance(named: .aqua)
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
     }

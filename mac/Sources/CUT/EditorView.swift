@@ -97,30 +97,41 @@ struct EditorView: View {
     var body: some View {
         VStack(spacing: 0) {
             toolbar
-            HStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    if editor.clips.isEmpty {
-                        empty
-                    } else {
-                        StageView(editor: editor)
-                            .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
-                            .padding(.vertical, 14)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        Transport(editor: editor)
+            if editor.clips.isEmpty {
+                empty
+            } else {
+                // Two columns: the 9:16 preview, and the timeline beside it; settings on the right.
+                GeometryReader { geo in
+                    HStack(spacing: 0) {
+                        VStack(spacing: 0) {
+                            StageView(editor: editor)
+                                .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+                                .padding(14)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            Transport(editor: editor)
+                        }
+                        .frame(width: Self.stageWidth(geo.size))
+                        Divider()
+                        VStack(spacing: 0) {
+                            TimelineBar(editor: editor)
+                            Divider()
+                            TimelineView(editor: editor)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                        .background(Palette.surface)
+                        Divider()
+                        Inspector(editor: editor)
                     }
                 }
-                if !editor.clips.isEmpty {
-                    Divider()
-                    Inspector(editor: editor)
-                }
-            }
-            if !editor.clips.isEmpty {
-                Divider()
-                TimelineView(editor: editor)
-                    .frame(height: TimelineView.height(editor))
             }
         }
         .overlay { ExportCard(editor: editor) }
+    }
+
+    /// As wide as a 9:16 picture filling the height, leaving the timeline at least 360 points.
+    static func stageWidth(_ size: CGSize) -> CGFloat {
+        let picture = max(size.height - 28 - 40, 200) * 9 / 16 + 28
+        return max(min(picture, size.width - Inspector.width - 360), 220)
     }
 
     private var toolbar: some View {
@@ -191,21 +202,33 @@ private struct Transport: View {
             Text(clock(editor.totalMs)).monospacedDigit().foregroundStyle(Palette.muted)
         }
         .font(.system(size: 12))
-        .padding(.bottom, 8)
+        .padding(.bottom, 10)
         .frame(maxWidth: .infinity)
-        .overlay(alignment: .trailing) {
-            HStack(spacing: 6) {
-                Image(systemName: "minus.magnifyingglass")
-                Slider(value: Binding(get: { log(editor.pxPerSecond) }, set: { editor.pxPerSecond = exp($0) }),
-                       in: log(6)...log(600))
-                    .frame(width: 110)
-                    .controlSize(.mini)
-                Image(systemName: "plus.magnifyingglass")
-            }
-            .foregroundStyle(Palette.muted)
-            .padding(.trailing, 14)
-            .padding(.bottom, 8)
+    }
+}
+
+/// Above the timeline: what it shows, and its zoom.
+private struct TimelineBar: View {
+    @Bindable var editor: Editor
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("Timeline").font(.system(size: 12, weight: .semibold))
+            Spacer()
+            Button { editor.zoom(by: 1 / 1.4) } label: { Image(systemName: "minus.magnifyingglass") }
+                .buttonStyle(.plain)
+                .help("Zoom out (⌘−)")
+            Slider(value: Binding(get: { log(editor.pxPerSecond) }, set: { editor.pxPerSecond = exp($0) }),
+                   in: log(6)...log(600))
+                .frame(width: 130)
+                .controlSize(.mini)
+            Button { editor.zoom(by: 1.4) } label: { Image(systemName: "plus.magnifyingglass") }
+                .buttonStyle(.plain)
+                .help("Zoom in (⌘=)")
         }
+        .foregroundStyle(Palette.ink)
+        .padding(.horizontal, 12)
+        .frame(height: 34)
     }
 }
 
@@ -222,23 +245,23 @@ private struct ExportCard: View {
                         Text("Exporting…").font(.headline)
                         ProgressView(value: progress).frame(width: 240)
                         Text("\(Int(progress * 100))%").monospacedDigit().foregroundStyle(Palette.muted)
-                        Button("Cancel") { editor.cancelExport() }
+                        CardButton("Cancel") { editor.cancelExport() }.keyboardShortcut(.cancelAction)
                     case let .done(url):
                         Image(systemName: "checkmark.circle.fill").font(.system(size: 34)).foregroundStyle(Palette.accent)
                         Text("Saved to \(url.deletingLastPathComponent().lastPathComponent)").font(.headline)
                         Text(url.lastPathComponent).foregroundStyle(Palette.muted)
                         HStack {
-                            Button("Show in Finder") {
+                            CardButton("Show in Finder") {
                                 NSWorkspace.shared.activateFileViewerSelecting([url])
                                 editor.closeExport()
                             }
-                            Button("Done") { editor.closeExport() }.keyboardShortcut(.defaultAction)
+                            CardButton("Done", main: true) { editor.closeExport() }.keyboardShortcut(.defaultAction)
                         }
                     case let .failed(message):
                         Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 30)).foregroundStyle(.orange)
                         Text("Export failed").font(.headline)
                         Text(message).foregroundStyle(Palette.muted).multilineTextAlignment(.center).frame(maxWidth: 300)
-                        Button("OK") { editor.closeExport() }.keyboardShortcut(.defaultAction)
+                        CardButton("OK", main: true) { editor.closeExport() }.keyboardShortcut(.defaultAction)
                     case .idle:
                         EmptyView()
                     }
@@ -249,6 +272,31 @@ private struct ExportCard: View {
                 .shadow(radius: 20)
             }
         }
+    }
+}
+
+/// A plainly readable button for cards and sheets: dark text on grey, or white on the accent.
+struct CardButton: View {
+    let title: String
+    let main: Bool
+    let action: () -> Void
+
+    init(_ title: String, main: Bool = false, action: @escaping () -> Void) {
+        self.title = title
+        self.main = main
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .padding(.horizontal, 16).padding(.vertical, 7)
+                .background(main ? Palette.accent : Palette.background, in: RoundedRectangle(cornerRadius: 8))
+                .foregroundStyle(main ? Color.white : Palette.ink)
+                .contentShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
     }
 }
 

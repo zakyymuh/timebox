@@ -10,6 +10,7 @@ struct PicturePlan: @unchecked Sendable {
         let startMs: Int64
         let endMs: Int64
         let transform: CGAffineTransform
+        let adjust: Adjust
     }
 
     struct Box {
@@ -83,7 +84,8 @@ final class Compositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         var image = CIImage(color: .black).cropped(to: bounds)
         if let main = plan.mains.first(where: { ms >= $0.startMs && ms < $0.endMs }) ?? plan.mains.last,
            let buffer = source(plan.mainTrack) {
-            image = placed(buffer, main.transform, height: size.height).cropped(to: bounds).composited(over: image)
+            let picture = placed(buffer, main.transform, height: size.height).cropped(to: bounds)
+            image = adjusted(picture, main.adjust, scale: size.width / CGFloat(ExportSpec.width)).composited(over: image)
         }
         for box in plan.boxes {
             let opacity = box.overlay.opacity(at: ms)
@@ -111,7 +113,7 @@ final class Compositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         let outer = r.insetBy(dx: -border, dy: -border)
 
         let mask = rounded(r, radius: radius, color: .white)
-        var group = picture.cropped(to: r)
+        var group = adjusted(picture.cropped(to: r), box.overlay.adjust, scale: size.width / CGFloat(ExportSpec.width))
             .applyingFilter("CIBlendWithAlphaMask", parameters: ["inputBackgroundImage": CIImage.empty(), "inputMaskImage": mask])
         if border > 0.5 {
             group = group.composited(over: rounded(outer, radius: radius + border, color: color(look.borderColor)))
@@ -132,6 +134,60 @@ final class Compositor: NSObject, AVVideoCompositing, @unchecked Sendable {
             group = fade.outputImage ?? group
         }
         return group
+    }
+
+    /// Brightness, contrast and the rest, on a picture already cropped to where it shows (the
+    /// vignette darkens towards its edges). `scale` is the frame's width over the export's, so the
+    /// sharpening looks the same in the small preview.
+    static func adjusted(_ image: CIImage, _ a: Adjust, scale: CGFloat) -> CIImage {
+        guard !a.isPlain else { return image }
+        let extent = image.extent
+        var out = image
+        if a.brightness != 0 || a.contrast != 0 || a.saturation != 0 {
+            let f = CIFilter.colorControls()
+            f.inputImage = out
+            f.brightness = Float(a.brightness * 0.25)
+            f.contrast = Float(1 + a.contrast * (a.contrast > 0 ? 0.5 : 0.4))
+            f.saturation = Float(1 + a.saturation)
+            out = f.outputImage ?? out
+        }
+        if a.warmth != 0 {
+            // Warmer: more red, less blue; cooler the other way round.
+            let w = CGFloat(a.warmth) * 0.12
+            let f = CIFilter.colorMatrix()
+            f.inputImage = out
+            f.rVector = CIVector(x: 1 + w, y: 0, z: 0, w: 0)
+            f.gVector = CIVector(x: 0, y: 1 + w * 0.2, z: 0, w: 0)
+            f.bVector = CIVector(x: 0, y: 0, z: 1 - w, w: 0)
+            out = f.outputImage ?? out
+        }
+        if a.highlights != 0 || a.shadows != 0 {
+            let f = CIFilter.toneCurve()
+            f.inputImage = out
+            f.point0 = CGPoint(x: 0, y: 0)
+            f.point1 = CGPoint(x: 0.25, y: 0.25 + a.shadows * 0.12)
+            f.point2 = CGPoint(x: 0.5, y: 0.5 + (a.shadows + a.highlights) * 0.03)
+            f.point3 = CGPoint(x: 0.75, y: 0.75 + a.highlights * 0.12)
+            f.point4 = CGPoint(x: 1, y: 1)
+            out = f.outputImage ?? out
+        }
+        if a.sharpen > 0 {
+            let f = CIFilter.sharpenLuminance()
+            f.inputImage = out
+            f.sharpness = Float(a.sharpen * 1.5)
+            f.radius = Float(2 * max(scale, 0.3))
+            out = f.outputImage ?? out
+        }
+        if a.vignette > 0 {
+            let f = CIFilter.vignetteEffect()
+            f.inputImage = out
+            f.center = CGPoint(x: extent.midX, y: extent.midY)
+            f.radius = Float(hypot(extent.width, extent.height) / 2 * 0.8)
+            f.intensity = Float(a.vignette)
+            f.falloff = 0.6
+            out = f.outputImage ?? out
+        }
+        return out.cropped(to: extent)
     }
 
     private static func rounded(_ r: CGRect, radius: CGFloat, color: CIColor) -> CIImage {
