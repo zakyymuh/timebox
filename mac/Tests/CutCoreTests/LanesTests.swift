@@ -146,6 +146,7 @@ private func music(_ id: Int64, at: Int64, length: Int64, lane: Int = 0) -> Soun
     """
     let e = try JSONDecoder().decode(EditState.self, from: Data(json.utf8))
     #expect(e.clips[0].soundDetached == false)
+    #expect(e.clips[0].adjust.isPlain)
     #expect(e.overlays.isEmpty && e.sounds.isEmpty && e.look == nil)
     // And round-trips with the new fields.
     var n = e

@@ -6,7 +6,7 @@ import CutCore
 /// Terminal modes for checking the app without clicking through it:
 /// - `CUT --export a.mov b.mov …` joins the files and exports them, then quits.
 /// - `CUT --snapshot out.png a.mov …` draws the editor with those clips into a PNG.
-/// Either takes `--demo` to add a tilted, zoomed, louder first clip, a text box and captions.
+/// Either takes `--demo` to add a tilted, zoomed, louder, warmer first clip, a text box and captions.
 enum Headless {
     @MainActor static func runIfAsked() -> Bool {
         let args = CommandLine.arguments
@@ -28,6 +28,7 @@ enum Headless {
         if !e.clips.isEmpty {
             e.clips[0].framing = Framing(quarterTurns: 0, angle: 8, zoom: 1.4, panX: 0.5, panY: 0)
             e.clips[0].volume = 1.6
+            e.clips[0].adjust = Adjust(contrast: 0.4, saturation: 0.3, warmth: 0.7, vignette: 0.8)
         }
         let total = Timeline.totalMs(e.clips)
         e.texts = [TextBox(id: 900, text: "Gymno season\nis here", startMs: 0, endMs: total, x: 0.5, y: 0.22,
@@ -52,6 +53,7 @@ enum Headless {
             o.look = OverlayLook(x: 0.62, y: 0.3, size: 0.5, corner: 0.15, border: 0.008, borderColor: 0xFFFF_FFFF,
                                  shadow: 0.8, fadeInMs: 600, fadeOutMs: 600)
             o.anchorClip = rest[0].id
+            o.adjust = Adjust(saturation: -1)
             e = e.reclipped(rest, base: e, adding: [o])
         }
         return e.settled()

@@ -97,6 +97,18 @@ Hidden dev modes, handy from Terminal:
   either end of the timeline scrolls it that way, faster the closer you get; the piece stays under
   the pointer.
 
+## Batch 6: adjust, two columns, light look
+
+- **Adjust** (clip and overlay inspector): brightness, contrast, saturation, warmth, highlights,
+  shadows (−100…+100) and sharpen, vignette (0…100), with Reset; sliders stick to 0 near the
+  middle. Drawn by `Compositor.adjusted` (Core Image), so preview and export match; split halves,
+  lifted/lowered clips and undo keep them. Stored as `Clip.adjust` / `OverlayClip.adjust`
+  (`Adjust.swift`); older drafts open untouched.
+- **Two columns**: the 9:16 preview (with play/time under it) on the left, the timeline beside it
+  filling the height (zoom in its header bar), the inspector on the right.
+- **Light look always**: the app forces the light (Aqua) appearance, so buttons, sheets and menus
+  stay readable when macOS is in dark mode. Export card and rename sheet use `CardButton`.
+
 ## Layout
 
 - `Sources/CutCore` — clip rules (move, trim, split, locate), ported from `:core`'s cut package;
