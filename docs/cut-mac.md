@@ -109,6 +109,30 @@ Hidden dev modes, handy from Terminal:
 - **Light look always**: the app forces the light (Aqua) appearance, so buttons, sheets and menus
   stay readable when macOS is in dark mode. Export card and rename sheet use `CardButton`.
 
+## Batch 7: rows, copies, freeze frames
+
+- **Double-click** a clip, overlay, audio piece or text to copy it right after itself (main clips
+  push later ones right; other pieces take the first free lane from theirs upwards). A clip with
+  detached sound gets its own linked sound; a copied sound is free. One ⌘Z takes it back.
+- **Right-click** menus: clip (Make Overlay, Freeze Frame, Duplicate, Split, Detach Audio, Mute,
+  Delete), overlay (Move to Main Line, Duplicate, Detach Audio, Mute, Delete), sound (Duplicate,
+  Re-attach, Mute, Delete), text (Duplicate, Delete).
+- **Freeze frame**: splits the clip at the playhead (or where you right-clicked, when the playhead
+  is on another clip) and puts a silent 3 s still of that frame between; trims out to 60 s, crops
+  and adjusts like a clip. A still's own source range is made up past `Clip.stillBase`, so source-
+  time rules (captions, anchors, linked sound) never confuse it with footage; the recipe holds one
+  frame with `scaleTimeRange`.
+- **Row column** left of the tracks: an icon per row and a speaker on overlay lines, the main
+  clips and audio lanes. A row mute (`EditState.mainMuted/mutedLines/mutedLanes`) silences the row
+  in preview and export, apart from each piece's own mute, and follows its row when lanes close up
+  (`Lanes.settleMapping`).
+- **Overlays have sound** now (volume and mute in their panel; detach still works). Overlays from
+  older drafts open muted, as they played silent.
+- **Empty overlay row**: drop videos on it, or click it and use Add clips, to add them as overlays at
+  the playhead.
+- **Timeline**: 0:00 is pinned 16 pt in from the left (the view never scrolls before it); more room
+  around and between rows.
+
 ## Layout
 
 - `Sources/CutCore` — clip rules (move, trim, split, locate), ported from `:core`'s cut package;

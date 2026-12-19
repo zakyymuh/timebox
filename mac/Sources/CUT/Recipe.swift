@@ -53,6 +53,27 @@ struct Recipe {
         var mainSound: (AVCompositionTrack, AVCompositionTrack)?
         /// One pair per audio lane.
         var lanes: [(AVCompositionTrack, AVCompositionTrack)] = []
+        /// One pair per overlay line (the overlays' own sound); nil for a line with no sound.
+        var lineSounds: [(AVCompositionTrack, AVCompositionTrack)?] = []
+    }
+
+    /// Puts `startMs`…`endMs` of `source`'s picture at `at`; for a still, its one frame held
+    /// that long. Returns how long it is.
+    private static func insertPicture(_ t: AVMutableCompositionTrack, _ source: Source, startMs: Int64, endMs: Int64,
+                                      freezeMs: Int64?, at: CMTime) throws -> CMTime {
+        let length = ms(endMs - startMs)
+        guard let freezeMs else {
+            try t.insertTimeRange(CMTimeRange(start: ms(startMs), end: ms(endMs)), of: source.video, at: at)
+            return length
+        }
+        let fps = Int32(max(source.frameRate.rounded(), 1))
+        let frame = CMTime(value: 1, timescale: fps)
+        let end = source.video.timeRange.end
+        var from = ms(freezeMs)
+        if from + frame > end { from = max(end - frame, .zero) }
+        try t.insertTimeRange(CMTimeRange(start: from, duration: frame), of: source.video, at: at)
+        t.scaleTimeRange(CMTimeRange(start: at, duration: frame), toDuration: length)
+        return length
     }
 
     static func make(_ edit: EditState, sources: [URL: Source], sounds: [URL: AVAssetTrack], size: CGSize, fps: Int) throws -> Recipe {
@@ -73,8 +94,8 @@ struct Recipe {
         for clip in edit.clips {
             guard let source = sources[clip.url] else { throw CutError("\(clip.url.lastPathComponent) isn't loaded") }
             let range = CMTimeRange(start: ms(clip.startMs), end: ms(clip.endMs))
-            try videoTrack.insertTimeRange(range, of: source.video, at: at)
-            if let audio = source.audio, !clip.soundDetached {
+            _ = try insertPicture(videoTrack, source, startMs: clip.startMs, endMs: clip.endMs, freezeMs: clip.freezeMs, at: at)
+            if let audio = source.audio, !clip.soundDetached, !clip.isStill {
                 try audioTrack.insertTimeRange(range, of: audio, at: at)
                 // The same sound again, played at whatever is over 100%: two copies add up, so
                 // a clip can be made louder than it was filmed.
@@ -95,11 +116,26 @@ struct Recipe {
 
         for line in 0..<Lanes.count(edit.overlays) {
             let t = try track(.video)
+            let main = try track(.audio), boost = try track(.audio)
+            var heard = false
             for o in edit.overlays.filter({ $0.lane == line }).sorted(by: { $0.atMs < $1.atMs }) {
                 guard let source = sources[o.url] else { continue }
-                try t.insertTimeRange(CMTimeRange(start: ms(o.startMs), end: ms(o.endMs)), of: source.video, at: ms(o.atMs))
+                _ = try insertPicture(t, source, startMs: o.startMs, endMs: o.endMs, freezeMs: o.freezeMs, at: ms(o.atMs))
+                if let audio = source.audio, !o.soundDetached, o.freezeMs == nil {
+                    let range = CMTimeRange(start: ms(o.startMs), end: ms(o.endMs))
+                    try main.insertTimeRange(range, of: audio, at: ms(o.atMs))
+                    try boost.insertTimeRange(range, of: audio, at: ms(o.atMs))
+                    heard = true
+                }
             }
             tracks.lines.append(t.trackID)
+            if heard {
+                tracks.lineSounds.append((main, boost))
+            } else {
+                composition.removeTrack(main)
+                composition.removeTrack(boost)
+                tracks.lineSounds.append(nil)
+            }
         }
 
         for lane in 0..<Lanes.count(edit.sounds) {
@@ -163,8 +199,9 @@ struct Recipe {
             let boostParams = AVMutableAudioMixInputParameters(track: boost)
             var at = CMTime.zero
             for clip in edit.clips {
-                mainParams.setVolume(min(clip.gain, 1), at: at)
-                boostParams.setVolume(max(clip.gain - 1, 0), at: at)
+                let gain = edit.gain(clip)
+                mainParams.setVolume(min(gain, 1), at: at)
+                boostParams.setVolume(max(gain - 1, 0), at: at)
                 at = at + ms(clip.lengthMs)
             }
             inputs += [mainParams, boostParams]
@@ -173,8 +210,20 @@ struct Recipe {
             let mainParams = AVMutableAudioMixInputParameters(track: main)
             let boostParams = AVMutableAudioMixInputParameters(track: boost)
             for s in edit.sounds.filter({ $0.lane == lane }) {
-                ramp(mainParams, s, gain: min(s.gain, 1))
-                ramp(boostParams, s, gain: max(s.gain - 1, 0))
+                let gain = edit.gain(s)
+                ramp(mainParams, s, gain: min(gain, 1))
+                ramp(boostParams, s, gain: max(gain - 1, 0))
+            }
+            inputs += [mainParams, boostParams]
+        }
+        for (line, pair) in tracks.lineSounds.enumerated() {
+            guard let (main, boost) = pair else { continue }
+            let mainParams = AVMutableAudioMixInputParameters(track: main)
+            let boostParams = AVMutableAudioMixInputParameters(track: boost)
+            for o in edit.overlays.filter({ $0.lane == line }) {
+                let gain = edit.gain(o)
+                mainParams.setVolume(min(gain, 1), at: ms(o.atMs))
+                boostParams.setVolume(max(gain - 1, 0), at: ms(o.atMs))
             }
             inputs += [mainParams, boostParams]
         }

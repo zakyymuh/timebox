@@ -35,6 +35,8 @@ final class Editor {
     var selectedCaption: Int64?
     private(set) var selectedOverlay: Int64?
     private(set) var selectedSound: Int64?
+    /// The empty overlay row was clicked: Add clips puts videos there (on this line) as overlays.
+    var overlayTarget: Int?
     /// Snap guides while a text is dragged on the preview.
     var guides: (vertical: Bool, horizontal: Bool) = (false, false)
     /// While a text or box is dragged: the Reels/TikTok safe zone shows, with the lines it's
@@ -62,7 +64,7 @@ final class Editor {
     }
     /// The time at the timeline's left edge: the view scrolls on its own, and the playhead sits
     /// wherever its time falls in it.
-    var viewStartMs: Double = -400
+    var viewStartMs: Double = 0
     /// How wide the timeline is drawn (set by the view).
     var timelineWidth: CGFloat = 800
     private(set) var export: ExportState = .idle
@@ -174,7 +176,11 @@ final class Editor {
         if let c = selectedCaption, !edit.captions.contains(where: { $0.id == c }) { selectedCaption = nil }
         if let o = selectedOverlay, !edit.overlays.contains(where: { $0.id == o }) { selectedOverlay = nil }
         if let o = selectedSound, !edit.sounds.contains(where: { $0.id == o }) { selectedSound = nil }
-        if picture { rebuild(keepAt: positionMs) }
+        if picture {
+            rebuild(keepAt: positionMs)
+        } else if (previous.mainMuted, previous.mutedLines, previous.mutedLanes) != (edit.mainMuted, edit.mutedLines, edit.mutedLanes) {
+            restyleSound()
+        }
         scheduleSave()
     }
 
@@ -191,6 +197,11 @@ final class Editor {
 
     func add(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
+        // The empty row above the main clips was picked: they go in as overlays there.
+        if let line = overlayTarget, !clips.isEmpty {
+            addOverlays(urls, line: line)
+            return
+        }
         if draftId == nil { startDraft() }
         loading += urls.count
         Task {
@@ -198,15 +209,8 @@ final class Editor {
             var id = edit.nextId
             for url in urls {
                 do {
-                    let source = try await source(url)
-                    let duration = try await source.asset.load(.duration)
-                    let lengthMs = Int64(duration.seconds * 1000)
-                    guard lengthMs >= Timeline.minClipMs else { throw CutError("it's too short") }
-                    let shown = source.display
-                    added.append(Clip(id: id, url: url, sourceMs: lengthMs, frameRate: source.frameRate,
-                                      width: Int(shown.width), height: Int(shown.height)))
+                    added.append(try await loadClip(url, id: id))
                     id += 1
-                    makeFrames(url, source, lengthMs: lengthMs)
                 } catch {
                     problem = "Couldn't add \(url.lastPathComponent): \(error.localizedDescription)"
                 }
@@ -229,6 +233,18 @@ final class Editor {
             }
             rebuild(keepAt: first ? 0 : positionMs)
         }
+    }
+
+    /// A whole video file as a clip (loading it and its filmstrip once).
+    fileprivate func loadClip(_ url: URL, id: Int64) async throws -> Clip {
+        let source = try await source(url)
+        let duration = try await source.asset.load(.duration)
+        let lengthMs = Int64(duration.seconds * 1000)
+        guard lengthMs >= Timeline.minClipMs else { throw CutError("it's too short") }
+        let shown = source.display
+        makeFrames(url, source, lengthMs: lengthMs)
+        return Clip(id: id, url: url, sourceMs: lengthMs, frameRate: source.frameRate,
+                    width: Int(shown.width), height: Int(shown.height))
     }
 
     private func source(_ url: URL) async throws -> Source {
@@ -619,11 +635,11 @@ final class Editor {
 
     private var msPerPx: Double { 1000 / Double(pxPerSecond) }
 
-    /// The view can scroll from a little before the start to where the end sits mid-view.
+    /// The view can scroll from the start (0:00 pinned at the left, never further right) to
+    /// where the end sits mid-view.
     private func clampView(_ start: Double) -> Double {
         let half = Double(timelineWidth) / 2 * msPerPx
-        let lower = -half
-        return min(max(start, lower), max(Double(totalMs) - half, lower))
+        return min(max(start, 0), max(Double(totalMs) - half, 0))
     }
 
     /// Scrolls the timeline by `ms` (positive shows later times); returns how far it went.
@@ -648,8 +664,8 @@ final class Editor {
         viewStartMs = clampView(Double(positionMs) - Double(timelineWidth) * 0.1 * msPerPx)
     }
 
-    /// The start of a fresh view: time 0 a little in from the left.
-    private func homeView() { viewStartMs = -24 * msPerPx }
+    /// The start of a fresh view: time 0 at the left.
+    private func homeView() { viewStartMs = 0 }
 
     /// Exact seeks, one at a time: while one runs, only the newest target waits, so fast scrubbing
     /// never queues up a backlog.
@@ -1038,7 +1054,7 @@ extension Editor {
     func detachSound() {
         if let i = selected, clips.indices.contains(i) {
             let c = clips[i]
-            guard !c.soundDetached, sources[c.url]?.audio != nil else { return }
+            guard !c.soundDetached, !c.isStill, sources[c.url]?.audio != nil else { return }
             pause()
             change(refresh: .all) { e in
                 let at = Timeline.startOf(e.clips, i)
@@ -1048,14 +1064,14 @@ extension Editor {
                                       volume: c.muted ? 0 : c.volume, from: c.id, linked: true))
             }
         } else if let o = selectedOverlayClip {
-            guard !o.soundDetached, sources[o.url]?.audio != nil else { return }
+            guard !o.soundDetached, o.freezeMs == nil, sources[o.url]?.audio != nil else { return }
             pause()
             change(refresh: .all) { e in
                 guard let i = e.overlays.firstIndex(where: { $0.id == o.id }) else { return }
                 e.overlays[i].soundDetached = true
                 e.sounds.append(Sound(id: e.nextId, url: o.url, sourceMs: o.sourceMs, startMs: o.startMs, endMs: o.endMs,
                                       atMs: o.atMs, lane: Lanes.free(e.sounds, atMs: o.atMs, untilMs: o.untilMs),
-                                      from: o.id, linked: true))
+                                      volume: o.muted ? 0 : o.volume, from: o.id, linked: true))
             }
         }
     }
@@ -1079,7 +1095,11 @@ extension Editor {
                 e.clips[i].volume = s.volume
                 e.clips[i].muted = false
             }
-            if let i = e.overlays.firstIndex(where: { $0.id == from }) { e.overlays[i].soundDetached = false }
+            if let i = e.overlays.firstIndex(where: { $0.id == from }) {
+                e.overlays[i].soundDetached = false
+                e.overlays[i].volume = s.volume
+                e.overlays[i].muted = false
+            }
         }
         selectedSound = nil
     }
@@ -1183,7 +1203,8 @@ extension Editor {
             let at = min(max(atMs, 0), total - length)
             var o = OverlayClip(id: c.id, url: c.url, sourceMs: c.sourceMs, startMs: c.startMs, endMs: c.startMs + length,
                                 frameRate: c.frameRate, width: c.width, height: c.height, atMs: at, lane: line,
-                                soundDetached: c.soundDetached, adjust: c.adjust)
+                                soundDetached: c.soundDetached, adjust: c.adjust, volume: c.volume, muted: c.muted,
+                                freezeMs: c.freezeMs)
             o.look = Self.newLook(e.look, aspect: o.aspect)
             if let anchor = Pieces.anchor(rest, atMs: at) {
                 o.anchorClip = anchor.clip
@@ -1211,7 +1232,8 @@ extension Editor {
         guard let o = overlays.first(where: { $0.id == id }) else { return }
         pause()
         let c = Clip(id: o.id, url: o.url, sourceMs: o.sourceMs, startMs: o.startMs, endMs: o.endMs, frameRate: o.frameRate,
-                     width: o.width, height: o.height, soundDetached: o.soundDetached, adjust: o.adjust)
+                     width: o.width, height: o.height, volume: o.volume, muted: o.muted, soundDetached: o.soundDetached,
+                     adjust: o.adjust, freezeMs: o.freezeMs)
         let at = min(max(index, 0), clips.count)
         change(refresh: .all) { e in
             var list = e.clips
@@ -1273,5 +1295,172 @@ extension Editor {
         return overlays.filter { $0.plays(at: positionMs) }
             .sorted { $0.lane > $1.lane }
             .first { $0.box(in: frame).insetBy(dx: -0.01, dy: -0.01).contains(point) }
+    }
+}
+
+// MARK: - Duplicate, freeze, row mutes, overlays added straight in
+
+extension Editor {
+    /// A copy of clip `index` right after it (later clips move right); a detached sound gets a
+    /// linked copy under it.
+    func duplicateClip(_ index: Int) {
+        guard clips.indices.contains(index) else { return }
+        pause()
+        let newId = edit.nextId
+        change(refresh: .all) { e in e = e.reclipped(Timeline.duplicate(e.clips, index, newId: newId), base: e) }
+        select(index + 1)
+    }
+
+    /// A copy of overlay `id` starting where it ends, on its line (or the next one up if that's
+    /// taken); its detached sound is copied with it.
+    func duplicateOverlay(_ id: Int64) {
+        guard let o = overlays.first(where: { $0.id == id }) else { return }
+        pause()
+        let newId = edit.nextId
+        change(refresh: .all) { e in
+            var copy = o
+            copy.id = newId
+            copy.atMs = min(o.untilMs, max(e.totalMs - o.lengthMs, 0))
+            if let a = Pieces.anchor(e.clips, atMs: copy.atMs) {
+                copy.anchorClip = a.clip
+                copy.anchorMs = a.sourceMs
+            }
+            copy.lane = Lanes.freeFrom(o.lane, e.overlays, atMs: copy.atMs, untilMs: copy.untilMs)
+            e.overlays.append(copy)
+            if o.soundDetached, let s = e.sounds.first(where: { $0.from == o.id && $0.linked }) {
+                var sound = s
+                sound.id = newId + 1
+                sound.from = newId
+                sound.atMs = copy.atMs
+                e.sounds.append(sound)
+            }
+        }
+        selectOverlay(newId)
+    }
+
+    /// A free copy of sound `id` starting where it ends, on its lane (or one up if that's taken).
+    func duplicateSound(_ id: Int64) {
+        guard let s = sounds.first(where: { $0.id == id }) else { return }
+        pause()
+        let newId = edit.nextId
+        change(refresh: .all) { e in
+            var copy = s
+            copy.id = newId
+            copy.linked = false
+            copy.atMs = min(s.untilMs, max(e.totalMs - s.lengthMs, 0))
+            copy.lane = Lanes.freeFrom(s.lane, e.sounds, atMs: copy.atMs, untilMs: copy.untilMs)
+            e.sounds.append(copy)
+        }
+        selectSound(newId)
+    }
+
+    /// Clip `index` held as a 3 s still: of the frame at the playhead if it's on that clip, else
+    /// at `fallbackMs` (where it was right-clicked).
+    func freeze(_ index: Int, fallbackMs: Int64) {
+        guard clips.indices.contains(index) else { return }
+        let start = Timeline.startOf(clips, index)
+        let inside = (start..<(start + clips[index].lengthMs)).contains(positionMs)
+        let at = inside ? positionMs : min(max(fallbackMs, start), start + clips[index].lengthMs - 1)
+        let stillId = edit.nextId
+        guard let (next, still) = Timeline.freeze(clips, atMs: at, stillId: stillId, splitId: stillId + 1) else { return }
+        pause()
+        change(refresh: .all) { e in e = e.reclipped(next, base: e) }
+        select(still)
+        seek(Timeline.startOf(clips, still))
+    }
+
+    /// Clip `index` up onto a new overlay line, where it was (Make overlay).
+    func makeOverlay(_ index: Int) {
+        guard clips.indices.contains(index) else { return }
+        liftClip(index, atMs: Timeline.startOf(clips, index), line: Lanes.count(overlays))
+    }
+
+    /// Overlay `id` back into the main line, at the cut nearest the playhead.
+    func moveToMain(_ id: Int64) {
+        var best = 0
+        var bestDistance = Int64.max
+        for i in 0...clips.count {
+            let d = abs(Timeline.startOf(clips, i) - positionMs)
+            if d < bestDistance { (best, bestDistance) = (i, d) }
+        }
+        lowerOverlay(id, toIndex: best)
+    }
+
+    func toggleMute(clip index: Int) {
+        guard clips.indices.contains(index) else { return }
+        change(refresh: .sound) { $0.clips[index].muted.toggle() }
+    }
+
+    /// The overlay's own sound: volume and mute only change the mix.
+    func updateOverlaySound(_ id: Int64, key: String? = nil, _ body: (inout OverlayClip) -> Void) {
+        change(key.map { "\($0)-\(id)" }, refresh: .sound) { e in
+            guard let i = e.overlays.firstIndex(where: { $0.id == id }) else { return }
+            body(&e.overlays[i])
+            e.overlays[i].volume = min(max(e.overlays[i].volume, 0), 2)
+        }
+    }
+
+    // MARK: Row mutes
+
+    var mainMuted: Bool { edit.mainMuted }
+    var mutedLines: Set<Int> { edit.mutedLines }
+    var mutedLanes: Set<Int> { edit.mutedLanes }
+
+    func toggleMainMute() { change(refresh: .sound) { $0.mainMuted.toggle() } }
+
+    func toggleLineMute(_ line: Int) {
+        change(refresh: .sound) { e in
+            if e.mutedLines.remove(line) == nil { e.mutedLines.insert(line) }
+        }
+    }
+
+    func toggleLaneMute(_ lane: Int) {
+        change(refresh: .sound) { e in
+            if e.mutedLanes.remove(lane) == nil { e.mutedLanes.insert(lane) }
+        }
+    }
+
+    // MARK: Overlays added straight in
+
+    /// Videos onto overlay line `line` (a new one if it's the empty row) at the playhead, one
+    /// after another.
+    func addOverlays(_ urls: [URL], line: Int) {
+        guard !urls.isEmpty, !clips.isEmpty else { return }
+        overlayTarget = nil
+        loading += urls.count
+        Task {
+            var lastId: Int64?
+            var at = positionMs < totalMs - Lanes.minMs ? positionMs : 0
+            for url in urls {
+                do {
+                    let id = edit.nextId
+                    let c = try await loadClip(url, id: id)
+                    pause()
+                    settleFirst = id
+                    let total = totalMs
+                    change(refresh: .all) { e in
+                        let length = min(c.lengthMs, total - at)
+                        guard length >= Lanes.minMs else { return }
+                        var o = OverlayClip(id: id, url: c.url, sourceMs: c.sourceMs, startMs: 0, endMs: length,
+                                            frameRate: c.frameRate, width: c.width, height: c.height, atMs: at, lane: line)
+                        o.look = Self.newLook(e.look, aspect: o.aspect)
+                        if let a = Pieces.anchor(e.clips, atMs: at) {
+                            o.anchorClip = a.clip
+                            o.anchorMs = a.sourceMs
+                        }
+                        e.overlays.append(o)
+                    }
+                    settleFirst = nil
+                    if let o = overlays.first(where: { $0.id == id }) {
+                        lastId = id
+                        at = o.untilMs < totalMs - Lanes.minMs ? o.untilMs : at
+                    }
+                } catch {
+                    problem = "Couldn't add \(url.lastPathComponent): \(error.localizedDescription)"
+                }
+                loading -= 1
+            }
+            if let lastId { selectOverlay(lastId) }
+        }
     }
 }

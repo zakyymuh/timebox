@@ -53,9 +53,15 @@ public struct EditState: Equatable, Codable, Sendable {
     public var sounds: [Sound]
     /// How new overlays look (set by a template); nil for the plain default.
     public var look: OverlayLook?
+    /// Rows muted from the timeline's left column: the main clips, overlay lines and audio lanes
+    /// (by number; they follow their row when lanes close up).
+    public var mainMuted: Bool
+    public var mutedLines: Set<Int>
+    public var mutedLanes: Set<Int>
 
     public init(clips: [Clip] = [], texts: [TextBox] = [], captions: [Caption] = [], captionStyle: CaptionStyle = CaptionStyle(),
-                overlays: [OverlayClip] = [], sounds: [Sound] = [], look: OverlayLook? = nil) {
+                overlays: [OverlayClip] = [], sounds: [Sound] = [], look: OverlayLook? = nil,
+                mainMuted: Bool = false, mutedLines: Set<Int> = [], mutedLanes: Set<Int> = []) {
         self.clips = clips
         self.texts = texts
         self.captions = captions
@@ -63,9 +69,14 @@ public struct EditState: Equatable, Codable, Sendable {
         self.overlays = overlays
         self.sounds = sounds
         self.look = look
+        self.mainMuted = mainMuted
+        self.mutedLines = mutedLines
+        self.mutedLanes = mutedLanes
     }
 
-    enum CodingKeys: String, CodingKey { case clips, texts, captions, captionStyle, overlays, sounds, look }
+    enum CodingKeys: String, CodingKey {
+        case clips, texts, captions, captionStyle, overlays, sounds, look, mainMuted, mutedLines, mutedLanes
+    }
 
     /// Drafts from before overlays and audio lanes have neither.
     public init(from decoder: Decoder) throws {
@@ -77,7 +88,17 @@ public struct EditState: Equatable, Codable, Sendable {
         overlays = try c.decodeIfPresent([OverlayClip].self, forKey: .overlays) ?? []
         sounds = try c.decodeIfPresent([Sound].self, forKey: .sounds) ?? []
         look = try c.decodeIfPresent(OverlayLook.self, forKey: .look)
+        mainMuted = try c.decodeIfPresent(Bool.self, forKey: .mainMuted) ?? false
+        mutedLines = try c.decodeIfPresent(Set<Int>.self, forKey: .mutedLines) ?? []
+        mutedLanes = try c.decodeIfPresent(Set<Int>.self, forKey: .mutedLanes) ?? []
     }
+
+    /// What overlay `o`'s own sound plays at, counting its line's mute.
+    public func gain(_ o: OverlayClip) -> Float { mutedLines.contains(o.lane) ? 0 : o.gain }
+    /// What sound `s` plays at, counting its lane's mute.
+    public func gain(_ s: Sound) -> Float { mutedLanes.contains(s.lane) ? 0 : s.gain }
+    /// What main clip `c` plays at, counting the main row's mute.
+    public func gain(_ c: Clip) -> Float { mainMuted ? 0 : c.gain }
 
     /// The next free id across everything with one.
     public var nextId: Int64 {
@@ -110,9 +131,13 @@ public struct EditState: Equatable, Codable, Sendable {
     public func settled(first: Int64? = nil) -> EditState {
         var e = self
         let total = totalMs
-        e.overlays = Lanes.settle(Lanes.fit(e.overlays, totalMs: total), first: first)
+        let lines = Lanes.settleMapping(Lanes.fit(e.overlays, totalMs: total), first: first)
+        e.overlays = lines.items
+        e.mutedLines = Lanes.remap(mutedLines, lines.lanes)
         e.sounds = Pieces.follow(e.sounds, clips: e.clips, overlays: e.overlays, oldClips: e.clips, nextId: e.nextId)
-        e.sounds = Lanes.settle(Lanes.fit(e.sounds, totalMs: total).map(Pieces.clampFades), first: first)
+        let lanes = Lanes.settleMapping(Lanes.fit(e.sounds, totalMs: total).map(Pieces.clampFades), first: first)
+        e.sounds = lanes.items
+        e.mutedLanes = Lanes.remap(mutedLanes, lanes.lanes)
         return e
     }
 }

@@ -35,10 +35,11 @@ public struct Sound: Laned, Equatable, Codable, Identifiable, Sendable {
     /// The clip or overlay this sound was detached from; nil for an added audio file.
     public var from: Int64?
     public var linked: Bool
+    public var muted: Bool
 
     public init(id: Int64, url: URL, sourceMs: Int64, startMs: Int64 = 0, endMs: Int64? = nil, atMs: Int64 = 0,
                 lane: Int = 0, volume: Float = 1, fadeInMs: Int64 = 0, fadeOutMs: Int64 = 0,
-                from: Int64? = nil, linked: Bool = false) {
+                from: Int64? = nil, linked: Bool = false, muted: Bool = false) {
         self.id = id
         self.url = url
         self.sourceMs = sourceMs
@@ -51,9 +52,27 @@ public struct Sound: Laned, Equatable, Codable, Identifiable, Sendable {
         self.fadeOutMs = fadeOutMs
         self.from = from
         self.linked = linked
+        self.muted = muted
     }
 
-    public var gain: Float { min(max(volume, 0), 2) }
+    enum CodingKeys: String, CodingKey {
+        case id, url, sourceMs, startMs, endMs, atMs, lane, volume, fadeInMs, fadeOutMs, from, linked, muted
+    }
+
+    /// Sounds saved before they could be muted have no `muted`.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try c.decode(Int64.self, forKey: .id), url: try c.decode(URL.self, forKey: .url),
+                  sourceMs: try c.decode(Int64.self, forKey: .sourceMs), startMs: try c.decode(Int64.self, forKey: .startMs),
+                  endMs: try c.decode(Int64.self, forKey: .endMs), atMs: try c.decode(Int64.self, forKey: .atMs),
+                  lane: try c.decode(Int.self, forKey: .lane), volume: try c.decode(Float.self, forKey: .volume),
+                  fadeInMs: try c.decode(Int64.self, forKey: .fadeInMs), fadeOutMs: try c.decode(Int64.self, forKey: .fadeOutMs),
+                  from: try c.decodeIfPresent(Int64.self, forKey: .from), linked: try c.decode(Bool.self, forKey: .linked),
+                  muted: try c.decodeIfPresent(Bool.self, forKey: .muted) ?? false)
+    }
+
+    /// What it plays at: 0 when muted.
+    public var gain: Float { muted ? 0 : min(max(volume, 0), 2) }
     public var isMusic: Bool { from == nil }
 }
 
@@ -127,11 +146,16 @@ public struct OverlayClip: Laned, Equatable, Codable, Identifiable, Sendable {
     public var anchorClip: Int64?
     public var anchorMs: Int64
     public var adjust: Adjust
+    /// 0...2, 1 = as filmed.
+    public var volume: Float
+    public var muted: Bool
+    /// A still: the source frame it holds (see `Clip.freezeMs`).
+    public var freezeMs: Int64?
 
     public init(id: Int64, url: URL, sourceMs: Int64, startMs: Int64 = 0, endMs: Int64? = nil, frameRate: Float = 30,
                 width: Int = 1080, height: Int = 1920, atMs: Int64 = 0, lane: Int = 0, framing: Framing = Framing(),
                 look: OverlayLook = OverlayLook(), soundDetached: Bool = false, anchorClip: Int64? = nil, anchorMs: Int64 = 0,
-                adjust: Adjust = Adjust()) {
+                adjust: Adjust = Adjust(), volume: Float = 1, muted: Bool = false, freezeMs: Int64? = nil) {
         self.id = id
         self.url = url
         self.sourceMs = sourceMs
@@ -148,14 +172,18 @@ public struct OverlayClip: Laned, Equatable, Codable, Identifiable, Sendable {
         self.anchorClip = anchorClip
         self.anchorMs = anchorMs
         self.adjust = adjust
+        self.volume = volume
+        self.muted = muted
+        self.freezeMs = freezeMs
     }
 
     enum CodingKeys: String, CodingKey {
         case id, url, sourceMs, startMs, endMs, frameRate, width, height, atMs, lane, framing, look, soundDetached
-        case anchorClip, anchorMs, adjust
+        case anchorClip, anchorMs, adjust, volume, muted, freezeMs
     }
 
-    /// Overlays saved before colour settings have no `adjust`.
+    /// Overlays saved before colour settings have no `adjust`; before overlays had sound, no
+    /// `volume`: those played silent, so they stay muted.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(Int64.self, forKey: .id)
@@ -174,7 +202,14 @@ public struct OverlayClip: Laned, Equatable, Codable, Identifiable, Sendable {
         anchorClip = try c.decodeIfPresent(Int64.self, forKey: .anchorClip)
         anchorMs = try c.decode(Int64.self, forKey: .anchorMs)
         adjust = try c.decodeIfPresent(Adjust.self, forKey: .adjust) ?? Adjust()
+        let volume = try c.decodeIfPresent(Float.self, forKey: .volume)
+        self.volume = volume ?? 1
+        muted = try c.decodeIfPresent(Bool.self, forKey: .muted) ?? (volume == nil)
+        freezeMs = try c.decodeIfPresent(Int64.self, forKey: .freezeMs)
     }
+
+    /// What its own sound plays at: 0 when muted, detached or a still.
+    public var gain: Float { muted || soundDetached || freezeMs != nil ? 0 : min(max(volume, 0), 2) }
 
     /// Width over height of the box: the source's shape after its quarter turns.
     public var aspect: Double {
@@ -211,7 +246,11 @@ public enum Lanes {
     /// No two pieces on one lane overlap: a piece that would is bumped to the next lane up that
     /// is free (a new one if none is). `first` keeps its lane and others give way. Then empty
     /// lanes close up, so lanes appear and disappear as needed.
-    public static func settle<T: Laned>(_ items: [T], first: Int64? = nil) -> [T] {
+    public static func settle<T: Laned>(_ items: [T], first: Int64? = nil) -> [T] { settleMapping(items, first: first).items }
+
+    /// `settle`, plus where each lane that still has something on it went (old lane → new lane),
+    /// so a lane's settings (its mute) follow it when the ones below close up.
+    public static func settleMapping<T: Laned>(_ items: [T], first: Int64? = nil) -> (items: [T], lanes: [Int: Int]) {
         var order = items.sorted { ($0.lane, $0.atMs, $0.id) < ($1.lane, $1.atMs, $1.id) }
         if let first, let i = order.firstIndex(where: { $0.id == first }) { order.insert(order.remove(at: i), at: 0) }
         var placed: [T] = []
@@ -224,14 +263,24 @@ public enum Lanes {
         let used = Array(Set(placed.map(\.lane))).sorted()
         let index = Dictionary(uniqueKeysWithValues: used.enumerated().map { ($1, $0) })
         let byId = Dictionary(uniqueKeysWithValues: placed.map { ($0.id, $0) })
-        return items.compactMap { byId[$0.id] }.map { var x = $0; x.lane = index[x.lane] ?? 0; return x }
+        return (items.compactMap { byId[$0.id] }.map { var x = $0; x.lane = index[x.lane] ?? 0; return x }, index)
     }
+
+    /// Lanes muted before a settle, as numbered after it (a lane that emptied is gone).
+    public static func remap(_ muted: Set<Int>, _ lanes: [Int: Int]) -> Set<Int> { Set(muted.compactMap { lanes[$0] }) }
 
     /// The first lane where `atMs`..`untilMs` fits, or a new one.
     public static func free<T: Laned>(_ items: [T], atMs: Int64, untilMs: Int64, except: Int64? = nil) -> Int {
         var lane = 0
         while items.contains(where: { $0.id != except && $0.lane == lane && $0.atMs < untilMs && atMs < $0.untilMs }) { lane += 1 }
         return lane
+    }
+
+    /// The first lane from `lane` upwards where `atMs`..`untilMs` fits (where a copy goes).
+    public static func freeFrom<T: Laned>(_ lane: Int, _ items: [T], atMs: Int64, untilMs: Int64) -> Int {
+        var l = max(lane, 0)
+        while items.contains(where: { $0.lane == l && $0.atMs < untilMs && atMs < $0.untilMs }) { l += 1 }
+        return l
     }
 
     public static func count<T: Laned>(_ items: [T]) -> Int { (items.map(\.lane).max() ?? -1) + 1 }
