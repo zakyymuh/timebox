@@ -379,7 +379,7 @@ struct TimelineView: View {
                 if lowering(fy) { r.origin.y = fy - Self.lineHeight / 2 }
             }
             let asClip = Clip(id: o.id, url: o.url, sourceMs: o.sourceMs, startMs: o.startMs, endMs: o.endMs,
-                              width: o.width, height: o.height, volume: o.volume, muted: o.muted,
+                              width: o.width, height: o.height, framing: o.framing, volume: o.volume, muted: o.muted,
                               soundDetached: o.soundDetached, freezeMs: o.freezeMs)
             drawClip(ctx, asClip, r, size: size, selected: selected, tint: Self.overlayColor,
                      rowMuted: editor.mutedLines.contains(o.lane))
@@ -440,8 +440,12 @@ struct TimelineView: View {
         c.clip(to: shape)
         c.fill(shape, with: .color((tint ?? Palette.muted).opacity(0.35)))
 
-        // Filmstrip: tiles the shape of the clip, each showing the second it starts at.
-        let aspect = min(max(CGFloat(clip.width) / CGFloat(max(clip.height, 1)), 0.5), 1.8)
+        // Filmstrip: tiles the shape of the clip, each showing the second it starts at, turned
+        // the way the clip is turned (quarter turns are counterclockwise).
+        let turns = ((clip.framing.quarterTurns % 4) + 4) % 4
+        let turned = turns % 2 == 1
+        let shownW = turned ? clip.height : clip.width, shownH = turned ? clip.width : clip.height
+        let aspect = min(max(CGFloat(shownW) / CGFloat(max(shownH, 1)), 0.5), 1.8)
         let tile = box.height * aspect
         let images = editor.frames[clip.url] ?? []
         var tx = box.minX
@@ -451,7 +455,16 @@ struct TimelineView: View {
             let sourceMs = clip.freezeMs ?? (clip.startMs + Int64((tx - box.minX) / k))
             let second = Int(sourceMs / 1000)
             if images.indices.contains(second), let image = images[second] {
-                c.draw(Image(decorative: image, scale: 1), in: CGRect(x: tx, y: box.minY, width: tile, height: box.height))
+                let cell = CGRect(x: tx, y: box.minY, width: tile, height: box.height)
+                if turns == 0 {
+                    c.draw(Image(decorative: image, scale: 1), in: cell)
+                } else {
+                    var t = c
+                    t.translateBy(x: cell.midX, y: cell.midY)
+                    t.rotate(by: .degrees(-90 * Double(turns)))
+                    let w = turned ? cell.height : cell.width, h = turned ? cell.width : cell.height
+                    t.draw(Image(decorative: image, scale: 1), in: CGRect(x: -w / 2, y: -h / 2, width: w, height: h))
+                }
             }
             tx += tile
         }

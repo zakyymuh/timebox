@@ -771,15 +771,34 @@ final class Editor {
     /// A small picture of a draft's first clip, for Home.
     func thumbnail(_ draft: Draft) async -> CGImage? {
         guard let clip = draft.edit.clips.first else { return nil }
-        let key = "\(draft.id)|\(clip.url.path)|\(clip.startMs)"
+        let turns = ((clip.framing.quarterTurns % 4) + 4) % 4
+        let at = clip.freezeMs ?? (clip.startMs + 100)
+        let key = "\(draft.id)|\(clip.url.path)|\(at)|\(turns)"
         if let hit = thumbs[key] { return hit }
         guard FileManager.default.fileExists(atPath: clip.url.path) else { return nil }
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: clip.url))
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 360, height: 360)
-        let image = try? await generator.image(at: CMTime(value: clip.startMs + 100, timescale: 1000)).image
-        if let image { thumbs[key] = image }
+        guard let frame = try? await generator.image(at: CMTime(value: at, timescale: 1000)).image else { return nil }
+        let image = Self.turned(frame, quarterTurns: turns) ?? frame
+        thumbs[key] = image
         return image
+    }
+
+    /// `image` turned `quarterTurns` × 90° counterclockwise, as a clip's Rotate turns it.
+    static func turned(_ image: CGImage, quarterTurns turns: Int) -> CGImage? {
+        guard turns % 4 != 0 else { return image }
+        let sideways = turns % 2 == 1
+        let w = sideways ? image.height : image.width, h = sideways ? image.width : image.height
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        // CG is y-up, so a positive angle is counterclockwise on screen too.
+        ctx.translateBy(x: CGFloat(w) / 2, y: CGFloat(h) / 2)
+        ctx.rotate(by: CGFloat(turns) * .pi / 2)
+        ctx.draw(image, in: CGRect(x: -CGFloat(image.width) / 2, y: -CGFloat(image.height) / 2,
+                                   width: CGFloat(image.width), height: CGFloat(image.height)))
+        return ctx.makeImage()
     }
 
     // MARK: Export
