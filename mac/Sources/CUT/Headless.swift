@@ -6,7 +6,8 @@ import CutCore
 /// Terminal modes for checking the app without clicking through it:
 /// - `CUT --export a.mov b.mov …` joins the files and exports them, then quits.
 /// - `CUT --snapshot out.png a.mov …` draws the editor with those clips into a PNG.
-/// Either takes `--demo` to add a tilted, zoomed, louder, warmer first clip, a text box and captions.
+/// Either takes `--demo` to add a tilted, zoomed, louder, warmer first clip with a freeze frame,
+/// a text box, captions, a detached sound and an overlay that plays its own sound.
 enum Headless {
     @MainActor static func runIfAsked() -> Bool {
         let args = CommandLine.arguments
@@ -56,6 +57,8 @@ enum Headless {
             o.adjust = Adjust(saturation: -1)
             e = e.reclipped(rest, base: e, adding: [o])
         }
+        // A freeze frame at 1 s: a 3 s still between the halves of the first clip.
+        if let (frozen, _) = Timeline.freeze(e.clips, atMs: 1000, stillId: 800, splitId: 801) { e = e.reclipped(frozen, base: e) }
         return e.settled()
     }
 

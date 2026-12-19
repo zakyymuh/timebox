@@ -21,11 +21,15 @@ public struct Clip: Equatable, Identifiable, Codable, Sendable {
     public var soundDetached: Bool
     /// Brightness, contrast and the other colour settings.
     public var adjust: Adjust
+    /// A still (a freeze frame): it holds the source frame at this time. Its own `startMs`…`endMs`
+    /// are then a made-up range far past any real footage (from `Clip.stillBase`), only there to
+    /// give it a length that trims like any clip's.
+    public var freezeMs: Int64?
 
     public init(id: Int64, url: URL, sourceMs: Int64, startMs: Int64 = 0, endMs: Int64? = nil,
                 frameRate: Float = 30, width: Int = 1080, height: Int = 1920,
                 framing: Framing = Framing(), volume: Float = 1, muted: Bool = false, soundDetached: Bool = false,
-                adjust: Adjust = Adjust()) {
+                adjust: Adjust = Adjust(), freezeMs: Int64? = nil) {
         self.id = id
         self.url = url
         self.sourceMs = sourceMs
@@ -39,10 +43,12 @@ public struct Clip: Equatable, Identifiable, Codable, Sendable {
         self.muted = muted
         self.soundDetached = soundDetached
         self.adjust = adjust
+        self.freezeMs = freezeMs
     }
 
     enum CodingKeys: String, CodingKey {
         case id, url, sourceMs, startMs, endMs, frameRate, width, height, framing, volume, muted, soundDetached, adjust
+        case freezeMs
     }
 
     /// Older drafts have no `soundDetached` or `adjust`.
@@ -61,10 +67,26 @@ public struct Clip: Equatable, Identifiable, Codable, Sendable {
         muted = try c.decode(Bool.self, forKey: .muted)
         soundDetached = try c.decodeIfPresent(Bool.self, forKey: .soundDetached) ?? false
         adjust = try c.decodeIfPresent(Adjust.self, forKey: .adjust) ?? Adjust()
+        freezeMs = try c.decodeIfPresent(Int64.self, forKey: .freezeMs)
     }
 
-    /// What the sound is played at: 0 when muted or detached.
-    public var gain: Float { muted || soundDetached ? 0 : min(max(volume, 0), 2) }
+    /// What the sound is played at: 0 when muted, detached or a still.
+    public var gain: Float { muted || soundDetached || isStill ? 0 : min(max(volume, 0), 2) }
+
+    public var isStill: Bool { freezeMs != nil }
+
+    /// Where stills' made-up source ranges start: far past any real video, so nothing that goes
+    /// by source times (captions, linked sound, overlay anchors) mistakes a still for footage.
+    public static let stillBase: Int64 = 1_000_000_000
+    /// How long a still can be trimmed out to.
+    public static let maxStillMs: Int64 = 60_000
+
+    /// A still of `clip`'s source frame at `sourceMs`, `lengthMs` long, keeping its look.
+    public static func still(of clip: Clip, atSourceMs sourceMs: Int64, id: Int64, lengthMs: Int64 = 3000) -> Clip {
+        Clip(id: id, url: clip.url, sourceMs: stillBase + maxStillMs, startMs: stillBase, endMs: stillBase + lengthMs,
+             frameRate: clip.frameRate, width: clip.width, height: clip.height, framing: clip.framing,
+             adjust: clip.adjust, freezeMs: min(max(sourceMs, 0), max(clip.endMs - 50, 0)))
+    }
 
     public var lengthMs: Int64 { endMs - startMs }
 }
@@ -135,6 +157,38 @@ public enum Timeline {
         second.startMs = cut
         list.insert(second, at: spot.index + 1)
         return list
+    }
+
+    /// A copy of clip `index` (id `newId`) right after it; later clips move right.
+    public static func duplicate(_ clips: [Clip], _ index: Int, newId: Int64) -> [Clip] {
+        guard clips.indices.contains(index) else { return clips }
+        var copy = clips[index]
+        copy.id = newId
+        var list = clips
+        list.insert(copy, at: index + 1)
+        return list
+    }
+
+    /// A freeze frame at `atMs`: the clip there is split, and a silent still (id `stillId`) of
+    /// the frame at the cut goes in between; later footage moves right. Near a clip's end the
+    /// still goes before or after it instead of splitting off a sliver. Returns the clips and
+    /// where the still is; nil over a still or past the end.
+    public static func freeze(_ clips: [Clip], atMs: Int64, stillId: Int64, splitId: Int64) -> (clips: [Clip], index: Int)? {
+        guard atMs < totalMs(clips), let spot = locate(clips, atMs), !clips[spot.index].isStill else { return nil }
+        let clip = clips[spot.index]
+        let still = Clip.still(of: clip, atSourceMs: spot.sourceMs, id: stillId)
+        var list = clips
+        let at: Int
+        if spot.sourceMs - clip.startMs < minClipMs {
+            at = spot.index
+        } else if clip.endMs - spot.sourceMs < minClipMs {
+            at = spot.index + 1
+        } else {
+            list = split(clips, atMs: atMs, newId: splitId)
+            at = spot.index + 1
+        }
+        list.insert(still, at: at)
+        return (list, at)
     }
 
     /// Which clip plays at `atMs`, and where in its source. A time exactly on a cut belongs to

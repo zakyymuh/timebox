@@ -84,9 +84,16 @@ private struct ClipPanel: View {
 
         Group {
             Header("Sound")
-            if clip.soundDetached {
+            if clip.isStill {
+                Text("A freeze frame is silent. Drag its ends to make it longer or shorter.")
+                    .font(.system(size: 11)).foregroundStyle(Palette.muted)
+            } else if clip.soundDetached {
                 DetachedNote(editor: editor, owner: clip.id)
             } else {
+                if editor.mainMuted {
+                    Text("The main video row is muted (speaker on the left of the timeline).")
+                        .font(.system(size: 11)).foregroundStyle(Palette.muted)
+                }
                 HStack {
                     SmallButton(clip.muted ? "Unmute" : "Mute", clip.muted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
                         editor.toggleMute()
@@ -239,10 +246,26 @@ private struct OverlayPanel: View {
 
         Group {
             Header("Sound")
-            if o.soundDetached {
+            if o.freezeMs != nil {
+                Text("A freeze frame is silent.").font(.system(size: 11)).foregroundStyle(Palette.muted)
+            } else if o.soundDetached {
                 DetachedNote(editor: editor, owner: o.id)
             } else if editor.canDetach(url: o.url) {
-                Text("An overlay plays silent.").font(.system(size: 11)).foregroundStyle(Palette.muted)
+                if editor.mutedLines.contains(o.lane) {
+                    Text("Its line is muted (speaker on the left of the timeline).")
+                        .font(.system(size: 11)).foregroundStyle(Palette.muted)
+                }
+                HStack {
+                    SmallButton(o.muted ? "Unmute" : "Mute", o.muted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
+                        editor.updateOverlaySound(o.id) { $0.muted.toggle() }
+                    }
+                    SmallButton("100%", "dial.medium") { editor.updateOverlaySound(o.id) { $0.volume = 1; $0.muted = false } }
+                        .disabled(o.volume == 1 && !o.muted)
+                }
+                LabeledSlider("Volume", value: Double(o.muted ? 0 : o.volume), range: 0...2,
+                              text: o.muted ? "Muted" : "\(Int((o.volume * 100).rounded()))%",
+                              set: { v in editor.updateOverlaySound(o.id, key: "volume") { $0.volume = Float(v); $0.muted = false } },
+                              done: editor.endEditSession)
                 SmallButton("Detach audio", "waveform.badge.minus") { editor.detachSound() }
             } else {
                 Text("This clip has no sound.").font(.system(size: 11)).foregroundStyle(Palette.muted)
@@ -276,9 +299,13 @@ private struct SoundPanel: View {
         Header("Volume")
         HStack {
             SmallButton("100%", "dial.medium") { editor.updateSound(s.id) { $0.volume = 1 } }.disabled(s.volume == 1)
-            SmallButton(s.volume == 0 ? "Unmute" : "Mute", s.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill") {
-                editor.updateSound(s.id) { $0.volume = $0.volume == 0 ? 1 : 0 }
+            SmallButton(s.muted ? "Unmute" : "Mute", s.muted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
+                editor.updateSound(s.id) { $0.muted.toggle() }
             }
+        }
+        if editor.mutedLanes.contains(s.lane) {
+            Text("Its lane is muted (speaker on the left of the timeline).")
+                .font(.system(size: 11)).foregroundStyle(Palette.muted)
         }
         LabeledSlider("Volume", value: Double(s.volume), range: 0...2, text: "\(Int((s.volume * 100).rounded()))%",
                       set: { v in editor.updateSound(s.id, key: "volume") { $0.volume = Float(v) } }, done: editor.endEditSession)

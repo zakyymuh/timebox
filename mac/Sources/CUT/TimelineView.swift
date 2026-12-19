@@ -2,13 +2,14 @@ import AppKit
 import SwiftUI
 import CutCore
 
-/// The clips laid end to end under a playhead fixed in the middle. Overlay lines sit above them
-/// (the top one is always empty: drop a clip there for a new line), and text rows, the caption
-/// lane and the audio lanes below. Dragging decides by where it starts: a trim handle of the
-/// selected item trims, a clip reorders (or lifts into an overlay when dragged up), an overlay or
-/// sound moves in time and between lanes (an overlay dropped on the clips joins them), a text bar
-/// moves, anything else scrubs. A click on the ruler jumps there. Pinch or ⌘-scroll zooms;
-/// two-finger scroll scrubs.
+/// The clips laid end to end, 0:00 pinned near the left. Overlay lines sit above them (the top
+/// one is always empty: drag a clip or drop videos there for a new line), and text rows, the
+/// caption lane and the audio lanes below; a column on the left names each row and mutes the
+/// ones with sound. Dragging decides by where it starts: a trim handle of the selected item
+/// trims, a clip reorders (or lifts into an overlay when dragged up), an overlay or sound moves in
+/// time and between lanes (an overlay dropped on the clips joins them), a text bar moves,
+/// anything else scrubs. A click jumps there; a double-click copies a piece; right-click opens
+/// its menu. Pinch or ⌘-scroll zooms; two-finger scroll pans.
 struct TimelineView: View {
     @Bindable var editor: Editor
 
@@ -16,6 +17,24 @@ struct TimelineView: View {
     /// Moves the drawing without moving the playhead (left trims keep the right edge still).
     @State private var shiftMs: Int64 = 0
     @State private var zoomFrom: CGFloat?
+    /// The last click on a piece, for double-clicks.
+    @State private var lastClick: (piece: Piece, at: Date)?
+    /// What the pointer is over (the right-click menu's subject) and exactly where.
+    @State private var hovered: Piece?
+    @State private var pointer = Pointer()
+
+    /// Where the pointer is, read when a menu item is picked (no redraw on every move).
+    private final class Pointer { var x: CGFloat = 0 }
+
+    enum Piece: Equatable {
+        case clip(Int), overlay(Int64), sound(Int64), text(Int64)
+    }
+
+    /// Room around the tracks: left and right of the timeline, and above it.
+    static let pad: CGFloat = 16
+    static let topPad: CGFloat = 8
+    /// The row names and mute toggles.
+    static let columnWidth: CGFloat = 56
     /// Edge auto-scroll: while a piece is dragged near either end of the timeline, it scrolls that
     /// way. `scrolledMs` is how far it went during this drag, so the piece stays under the finger.
     @State private var scrolledMs: Int64 = 0
@@ -70,27 +89,28 @@ struct TimelineView: View {
             soundLanes = Lanes.count(editor.sounds)
         }
 
-        static let overlayTop = rulerHeight + 4
+        static let overlayTop = rulerHeight + 10
+        static let gap: CGFloat = 6
         /// Overlay lines plus the empty one on top.
         var lineRows: Int { lines + 1 }
-        func lineY(_ line: Int) -> CGFloat { Self.overlayTop + CGFloat(lineRows - 1 - line) * (lineHeight + 3) }
+        func lineY(_ line: Int) -> CGFloat { Self.overlayTop + CGFloat(lineRows - 1 - line) * (lineHeight + Self.gap) }
         /// The line a y falls on (`lines` is the new one on top); nil below the overlay rows.
         func line(atY y: CGFloat) -> Int? {
             guard y < stripTop - 2 else { return nil }
-            let row = Int(((y - Self.overlayTop) / (lineHeight + 3)).rounded(.down))
+            let row = Int(((y - Self.overlayTop) / (lineHeight + Self.gap)).rounded(.down))
             return min(max(lineRows - 1 - row, 0), lines)
         }
-        var stripTop: CGFloat { Self.overlayTop + CGFloat(lineRows) * (lineHeight + 3) + 4 }
-        var textTop: CGFloat { stripTop + stripHeight + 8 }
-        var captionY: CGFloat? { captions ? textTop + CGFloat(textRows) * (laneHeight + 4) : nil }
-        var soundTop: CGFloat { textTop + CGFloat(textRows) * (laneHeight + 4) + (captions ? laneHeight + 6 : 0) + 4 }
+        var stripTop: CGFloat { Self.overlayTop + CGFloat(lineRows) * (lineHeight + Self.gap) + 6 }
+        var textTop: CGFloat { stripTop + stripHeight + 12 }
+        var captionY: CGFloat? { captions ? textTop + CGFloat(textRows) * (laneHeight + Self.gap) : nil }
+        var soundTop: CGFloat { textTop + CGFloat(textRows) * (laneHeight + Self.gap) + (captions ? laneHeight + Self.gap + 4 : 0) + 6 }
         /// Audio lanes plus an empty one under them (a new lane) once there are any.
         var soundRows: Int { soundLanes == 0 ? 0 : soundLanes + 1 }
-        func soundY(_ lane: Int) -> CGFloat { soundTop + CGFloat(lane) * (soundHeight + 3) }
+        func soundY(_ lane: Int) -> CGFloat { soundTop + CGFloat(lane) * (soundHeight + Self.gap) }
         func soundLane(atY y: CGFloat) -> Int {
-            min(max(Int(((y - soundTop) / (soundHeight + 3)).rounded(.down)), 0), soundLanes)
+            min(max(Int(((y - soundTop) / (soundHeight + Self.gap)).rounded(.down)), 0), soundLanes)
         }
-        var height: CGFloat { soundTop + CGFloat(soundRows) * (soundHeight + 3) + 6 }
+        var height: CGFloat { soundTop + CGFloat(soundRows) * (soundHeight + Self.gap) + 16 }
     }
 
     @MainActor static func height(_ editor: Editor) -> CGFloat { Layout(editor).height }
@@ -112,11 +132,22 @@ struct TimelineView: View {
     }
 
     var body: some View {
+        HStack(spacing: 0) {
+            RowColumn(editor: editor, layout: layout)
+                .frame(width: Self.columnWidth)
+            Divider()
+            tracks
+        }
+        .padding(.top, Self.topPad)
+        .background(Palette.surface)
+    }
+
+    private var tracks: some View {
         GeometryReader { geo in
             Canvas { ctx, size in draw(ctx, size) }
                 .contentShape(Rectangle())
-                .onAppear { editor.timelineWidth = geo.size.width }
-                .onChange(of: geo.size.width) { editor.timelineWidth = geo.size.width }
+                .onAppear { editor.timelineWidth = geo.size.width - 2 * Self.pad }
+                .onChange(of: geo.size.width) { editor.timelineWidth = geo.size.width - 2 * Self.pad }
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { changed($0, width: geo.size.width) }
@@ -131,8 +162,29 @@ struct TimelineView: View {
                         .onEnded { _ in zoomFrom = nil }
                 )
                 .onHover { editor.timelineHovered = $0 }
+                .onContinuousHover { phase in
+                    if case let .active(p) = phase {
+                        pointer.x = p.x
+                        let piece = pieceAt(p, width: geo.size.width)
+                        if piece != hovered { hovered = piece }
+                    }
+                }
+                .contextMenu { menu(width: geo.size.width) }
+                .dropDestination(for: URL.self) { urls, p in
+                    let videos = urls.filter(isVideo)
+                    // Onto the overlay rows: videos go in as overlays there.
+                    if let line = layout.line(atY: p.y), !videos.isEmpty, !editor.clips.isEmpty {
+                        editor.addOverlays(videos, line: line)
+                        let audio = urls.filter(isAudio)
+                        editor.addAudio(audio)
+                        return true
+                    }
+                    let audio = urls.filter(isAudio)
+                    editor.add(videos)
+                    editor.addAudio(audio)
+                    return !videos.isEmpty || !audio.isEmpty
+                }
         }
-        .background(Palette.surface)
     }
 
     // MARK: Layout
@@ -143,11 +195,11 @@ struct TimelineView: View {
     private var viewMs: Double { editor.viewStartMs + Double(shiftMs) }
 
     private func x(_ ms: Int64, width: CGFloat) -> CGFloat {
-        CGFloat(Double(ms) - viewMs) * k
+        Self.pad + CGFloat(Double(ms) - viewMs) * k
     }
 
     private func ms(atX px: CGFloat, width: CGFloat) -> Int64 {
-        Int64((viewMs + Double(px / k)).rounded())
+        Int64((viewMs + Double((px - Self.pad) / k)).rounded())
     }
 
     private func rect(_ index: Int, width: CGFloat) -> CGRect {
@@ -157,7 +209,7 @@ struct TimelineView: View {
     }
 
     private func textY(_ id: Int64, _ rows: [Int64: Int]) -> CGFloat {
-        layout.textTop + CGFloat(rows[id] ?? 0) * (Self.laneHeight + 4)
+        layout.textTop + CGFloat(rows[id] ?? 0) * (Self.laneHeight + Layout.gap)
     }
 
     private func bar(_ startMs: Int64, _ endMs: Int64, laneY: CGFloat, width: CGFloat, height: CGFloat = laneHeight) -> CGRect {
@@ -233,7 +285,8 @@ struct TimelineView: View {
                 if lifting && i == from { continue }
                 let w = CGFloat(clips[i].lengthMs) * k
                 if i != from {
-                    drawClip(ctx, clips[i], CGRect(x: left, y: layout.stripTop, width: w, height: Self.stripHeight), size: size)
+                    drawClip(ctx, clips[i], CGRect(x: left, y: layout.stripTop, width: w, height: Self.stripHeight), size: size,
+                             rowMuted: editor.mainMuted)
                 }
                 left += w
             }
@@ -248,7 +301,8 @@ struct TimelineView: View {
             drawClip(shadow, clips[from], lifted, size: size, selected: true, tint: lifting ? Self.overlayColor : nil)
         } else {
             for i in clips.indices {
-                drawClip(ctx, clips[i], rect(i, width: size.width), size: size, selected: i == editor.selected)
+                drawClip(ctx, clips[i], rect(i, width: size.width), size: size, selected: i == editor.selected,
+                         rowMuted: editor.mainMuted)
             }
         }
         if case let .overlay(_, _, true, fx, fy) = drag, lowering(fy) {
@@ -304,9 +358,15 @@ struct TimelineView: View {
         let l = layout
         // The empty line on top: where a dragged-up clip starts a new line.
         let top = CGRect(x: x(0, width: size.width), y: l.lineY(l.lines), width: CGFloat(editor.totalMs) * k, height: Self.lineHeight)
-        ctx.fill(Path(roundedRect: top, cornerRadius: 6), with: .color(Palette.muted.opacity(0.08)))
-        if editor.overlays.isEmpty {
-            ctx.draw(Text("Drag a clip up here to show it as a picture-in-picture box")
+        let targeted = editor.overlayTarget == l.lines
+        ctx.fill(Path(roundedRect: top, cornerRadius: 6), with: .color(targeted ? Palette.accent.opacity(0.15) : Palette.muted.opacity(0.08)))
+        if targeted {
+            ctx.stroke(Path(roundedRect: top, cornerRadius: 6), with: .color(Palette.accent), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            ctx.draw(Text("Add clips puts videos here as picture-in-picture")
+                        .font(.system(size: 11, weight: .medium)).foregroundColor(Palette.accent),
+                     at: CGPoint(x: max(top.minX, 0) + 12, y: top.midY), anchor: .leading)
+        } else if editor.overlays.isEmpty {
+            ctx.draw(Text("Drag a clip or drop videos here for picture-in-picture")
                         .font(.system(size: 11)).foregroundColor(Palette.muted),
                      at: CGPoint(x: max(top.minX, 0) + 12, y: top.midY), anchor: .leading)
         }
@@ -319,8 +379,10 @@ struct TimelineView: View {
                 if lowering(fy) { r.origin.y = fy - Self.lineHeight / 2 }
             }
             let asClip = Clip(id: o.id, url: o.url, sourceMs: o.sourceMs, startMs: o.startMs, endMs: o.endMs,
-                              width: o.width, height: o.height, soundDetached: o.soundDetached)
-            drawClip(ctx, asClip, r, size: size, selected: selected, tint: Self.overlayColor, marks: false)
+                              width: o.width, height: o.height, volume: o.volume, muted: o.muted,
+                              soundDetached: o.soundDetached, freezeMs: o.freezeMs)
+            drawClip(ctx, asClip, r, size: size, selected: selected, tint: Self.overlayColor,
+                     rowMuted: editor.mutedLines.contains(o.lane))
         }
     }
 
@@ -338,7 +400,9 @@ struct TimelineView: View {
             let shape = Path(roundedRect: box, cornerRadius: 5)
             let color = s.isMusic ? Self.musicColor : Self.detachedColor
             let selected = editor.selectedSound == s.id
-            ctx.fill(shape, with: .color(color.opacity(selected ? 1 : 0.85)))
+            // Muted (itself or its lane): faded.
+            let silent = s.muted || editor.mutedLanes.contains(s.lane)
+            ctx.fill(shape, with: .color(color.opacity(silent ? 0.35 : selected ? 1 : 0.85)))
             var c = ctx
             c.clip(to: shape)
             // The fades, as slopes darkening the corners.
@@ -359,7 +423,7 @@ struct TimelineView: View {
             }
             let file = s.url.deletingPathExtension().lastPathComponent
             let name = s.isMusic ? file : "Sound · \(file)"
-            let icon = s.isMusic ? "music.note" : (s.linked ? "link" : "waveform")
+            let icon = silent ? "speaker.slash.fill" : s.isMusic ? "music.note" : (s.linked ? "link" : "waveform")
             let volume = s.volume == 1 ? "" : "  \(Int((s.volume * 100).rounded()))%"
             c.draw(Text("\(Image(systemName: icon)) \(name)\(volume)").font(.system(size: 11, weight: .medium)).foregroundColor(.white),
                    at: CGPoint(x: max(box.minX, 0) + (selected ? handle + 4 : 6), y: box.midY), anchor: .leading)
@@ -368,7 +432,7 @@ struct TimelineView: View {
     }
 
     private func drawClip(_ ctx: GraphicsContext, _ clip: Clip, _ r: CGRect, size: CGSize, selected: Bool = false,
-                          tint: Color? = nil, marks showMarks: Bool = true) {
+                          tint: Color? = nil, marks showMarks: Bool = true, rowMuted: Bool = false) {
         guard r.maxX >= -handle, r.minX <= size.width + handle else { return }
         let box = r.insetBy(dx: 1, dy: 0)
         let shape = Path(roundedRect: box, cornerRadius: 6)
@@ -383,7 +447,8 @@ struct TimelineView: View {
         var tx = box.minX
         if tx < -tile { tx += ((-tile - tx) / tile).rounded(.down) * tile }
         while tx < min(box.maxX, size.width) {
-            let sourceMs = clip.startMs + Int64((tx - box.minX) / k)
+            // A still shows its one frame all along.
+            let sourceMs = clip.freezeMs ?? (clip.startMs + Int64((tx - box.minX) / k))
             let second = Int(sourceMs / 1000)
             if images.indices.contains(second), let image = images[second] {
                 c.draw(Image(decorative: image, scale: 1), in: CGRect(x: tx, y: box.minY, width: tile, height: box.height))
@@ -394,9 +459,12 @@ struct TimelineView: View {
         // Little marks for what was changed on this clip.
         var marks: [String] = []
         if showMarks {
+            if clip.isStill { marks.append("snowflake") }
             if !clip.framing.isPlain { marks.append("crop") }
+            if !clip.adjust.isPlain { marks.append("slider.horizontal.3") }
             if clip.soundDetached { marks.append("waveform.badge.minus") }
-            else if clip.muted { marks.append("speaker.slash.fill") }
+            else if clip.isStill { }
+            else if clip.muted || rowMuted { marks.append("speaker.slash.fill") }
             else if clip.volume != 1 { marks.append("speaker.wave.2.fill") }
         }
         for (n, mark) in marks.enumerated() {
@@ -431,6 +499,63 @@ struct TimelineView: View {
         c.draw(Text(label).font(.system(size: 11, weight: .medium)).foregroundColor(.white),
                at: CGPoint(x: max(box.minX, 0) + (selected ? handle + 4 : 6), y: box.midY), anchor: .leading)
         if selected { drawSelection(ctx, shape, box) }
+    }
+
+    // MARK: Right-click
+
+    /// What's under `p`, without selecting anything.
+    private func pieceAt(_ p: CGPoint, width: CGFloat) -> Piece? {
+        if let o = editor.overlays.first(where: { overlayRect($0, width: width).contains(p) }) { return .overlay(o.id) }
+        if let s = editor.sounds.first(where: { soundRect($0, width: width).contains(p) }) { return .sound(s.id) }
+        let rows = Self.rows(editor.texts).row
+        if let t = editor.texts.last(where: { bar($0.startMs, $0.endMs, laneY: textY($0.id, rows), width: width).contains(p) }) {
+            return .text(t.id)
+        }
+        if let i = editor.clips.indices.first(where: { rect($0, width: width).contains(p) }) { return .clip(i) }
+        return nil
+    }
+
+    @ViewBuilder
+    private func menu(width: CGFloat) -> some View {
+        switch hovered {
+        case let .clip(i)? where editor.clips.indices.contains(i):
+            let c = editor.clips[i]
+            Button("Make Overlay") { editor.makeOverlay(i) }.disabled(editor.clips.count < 2)
+            Button("Freeze Frame") { editor.freeze(i, fallbackMs: ms(atX: pointer.x, width: width)) }.disabled(c.isStill)
+            Button("Duplicate") { editor.duplicateClip(i) }
+            Button("Split at Playhead") { editor.select(i); editor.split() }
+            if !c.isStill, !c.soundDetached {
+                if editor.canDetach(url: c.url) { Button("Detach Audio") { editor.select(i); editor.detachSound() } }
+                Button(c.muted ? "Unmute" : "Mute") { editor.toggleMute(clip: i) }
+            }
+            Divider()
+            Button("Delete", role: .destructive) { editor.select(i); editor.delete() }
+        case let .overlay(id)?:
+            if let o = editor.overlays.first(where: { $0.id == id }) {
+                Button("Move to Main Line") { editor.moveToMain(id) }
+                Button("Duplicate") { editor.duplicateOverlay(id) }
+                if o.freezeMs == nil, !o.soundDetached {
+                    if editor.canDetach(url: o.url) { Button("Detach Audio") { editor.selectOverlay(id); editor.detachSound() } }
+                    Button(o.muted ? "Unmute" : "Mute") { editor.updateOverlaySound(id) { $0.muted.toggle() } }
+                }
+                Divider()
+                Button("Delete", role: .destructive) { editor.deleteOverlay(id) }
+            }
+        case let .sound(id)?:
+            if let s = editor.sounds.first(where: { $0.id == id }) {
+                Button("Duplicate") { editor.duplicateSound(id) }
+                if editor.canReattach(s) { Button("Re-attach") { editor.reattach(id) } }
+                Button(s.muted ? "Unmute" : "Mute") { editor.updateSound(id) { $0.muted.toggle() } }
+                Divider()
+                Button("Delete", role: .destructive) { editor.deleteSound(id) }
+            }
+        case let .text(id)?:
+            Button("Duplicate") { editor.duplicateText(id) }
+            Divider()
+            Button("Delete", role: .destructive) { editor.deleteText(id) }
+        default:
+            EmptyView()
+        }
     }
 
     // MARK: Dragging
@@ -599,11 +724,44 @@ struct TimelineView: View {
         return .scrub(fromMs: editor.positionMs, ruler: false)
     }
 
+    /// The piece a plain click (no drag) landed on.
+    private var clickedPiece: Piece? {
+        switch drag {
+        case let .press(index, _): .clip(index)
+        case let .overlay(id, _, false, _, _): .overlay(id)
+        case let .sound(id, _, false): .sound(id)
+        case let .text(id, _, false): .text(id)
+        default: nil
+        }
+    }
+
+    private func duplicate(_ piece: Piece) {
+        switch piece {
+        case let .clip(i): editor.duplicateClip(i)
+        case let .overlay(id): editor.duplicateOverlay(id)
+        case let .sound(id): editor.duplicateSound(id)
+        case let .text(id): editor.duplicateText(id)
+        }
+    }
+
     private func ended(_ v: DragGesture.Value, width: CGFloat) {
         stopScrolling()
         let moved = abs(v.translation.width) > 2
         // A click anywhere on the timeline puts the playhead where it landed.
         let clicked = ms(atX: v.location.x, width: width)
+        if case .scrub = drag {} else { editor.overlayTarget = nil }
+        // A second click on the same piece, quickly: a copy of it.
+        if let piece = clickedPiece {
+            if let last = lastClick, last.piece == piece, Date().timeIntervalSince(last.at) < NSEvent.doubleClickInterval {
+                lastClick = nil
+                drag = nil
+                duplicate(piece)
+                return
+            }
+            lastClick = (piece, Date())
+        } else {
+            lastClick = nil
+        }
         switch drag {
         case let .scrub(_, ruler):
             if !moved {
@@ -611,8 +769,16 @@ struct TimelineView: View {
                     editor.select(nil)
                     editor.selectText(nil)
                     editor.selectOverlay(nil)
+                    editor.selectSound(nil)
+                    // The empty row on top: Add clips (or a drop) puts videos there.
+                    let line = layout.line(atY: v.location.y)
+                    editor.overlayTarget = line == layout.lines ? line : nil
+                } else {
+                    editor.overlayTarget = nil
                 }
                 editor.scrub(to: clicked)
+            } else {
+                editor.overlayTarget = nil
             }
         case let .press(index, _):
             editor.select(editor.selected == index ? nil : index)
@@ -650,5 +816,63 @@ struct TimelineView: View {
             break
         }
         drag = nil
+    }
+}
+
+/// The column left of the tracks: what each row is, and a speaker toggle on the rows with sound
+/// (overlay lines, the main clips, audio lanes). A muted row is silent in the preview and export.
+private struct RowColumn: View {
+    let editor: Editor
+    let layout: TimelineView.Layout
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            ForEach(0..<layout.lineRows, id: \.self) { line in
+                let empty = line == layout.lines
+                row(y: layout.lineY(line), height: TimelineView.lineHeight,
+                    icon: empty ? "plus.square.on.square" : "square.on.square", faint: empty,
+                    help: empty ? "Picture-in-picture: drag a clip or drop videos here" : "Picture-in-picture line \(line + 1)",
+                    muted: empty ? nil : editor.mutedLines.contains(line)) { editor.toggleLineMute(line) }
+            }
+            row(y: layout.stripTop, height: TimelineView.stripHeight, icon: "film", help: "Main video",
+                muted: editor.mainMuted) { editor.toggleMainMute() }
+            if layout.textRows > 0 {
+                row(y: layout.textTop, height: TimelineView.laneHeight, icon: "textformat", help: "Text")
+            }
+            if let y = layout.captionY {
+                row(y: y, height: TimelineView.laneHeight, icon: "captions.bubble", help: "Captions")
+            }
+            ForEach(0..<layout.soundRows, id: \.self) { lane in
+                let empty = lane == layout.soundLanes
+                row(y: layout.soundY(lane), height: TimelineView.soundHeight, icon: "waveform", faint: empty,
+                    help: empty ? "Drag a sound here for a new lane" : "Audio lane \(lane + 1)",
+                    muted: empty ? nil : editor.mutedLanes.contains(lane)) { editor.toggleLaneMute(lane) }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func row(y: CGFloat, height: CGFloat, icon: String, faint: Bool = false, help: String,
+                     muted: Bool? = nil, toggle: @escaping () -> Void = {}) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon)
+                .font(.system(size: 11))
+                .foregroundStyle(Palette.muted.opacity(faint ? 0.5 : 1))
+                .help(help)
+            if let muted {
+                Button(action: toggle) {
+                    Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(muted ? Color(hex: 0xDC2626) : Palette.ink)
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(muted ? "Unmute this row" : "Mute this row")
+            }
+        }
+        .frame(width: TimelineView.columnWidth, height: height)
+        .offset(y: y)
     }
 }
