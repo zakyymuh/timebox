@@ -52,6 +52,8 @@ struct CutApp: App {
                 Button("Captions…") { editor.openCaptions() }
                 Button("Detach Audio") { editor.detachSound() }
                     .disabled(editor.selectedClip == nil && editor.selectedOverlayClip == nil)
+                Button("Restore Audio") { editor.restoreSelectedAudio() }
+                    .disabled(!(editor.selectedClip?.soundDetached ?? editor.selectedOverlayClip?.soundDetached ?? false))
                 Button("Delete   (⌫)") { editor.delete() }
                 Divider()
                 Button("Previous Frame   (←)") { editor.step(-1) }

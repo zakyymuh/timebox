@@ -541,12 +541,14 @@ struct TimelineView: View {
                 if editor.canDetach(url: c.url) { Button("Detach Audio") { editor.select(i); editor.detachSound() } }
                 Button(c.muted ? "Unmute" : "Mute") { editor.toggleMute(clip: i) }
             }
+            if c.soundDetached { Button("Restore Audio") { editor.restoreAudio(c.id) } }
             Divider()
             Button("Delete", role: .destructive) { editor.select(i); editor.delete() }
         case let .overlay(id)?:
             if let o = editor.overlays.first(where: { $0.id == id }) {
                 Button("Move to Main Line") { editor.moveToMain(id) }
                 Button("Duplicate") { editor.duplicateOverlay(id) }
+                if o.soundDetached { Button("Restore Audio") { editor.restoreAudio(id) } }
                 if o.freezeMs == nil, !o.soundDetached {
                     if editor.canDetach(url: o.url) { Button("Detach Audio") { editor.selectOverlay(id); editor.detachSound() } }
                     Button(o.muted ? "Unmute" : "Mute") { editor.updateOverlaySound(id) { $0.muted.toggle() } }
@@ -557,7 +559,7 @@ struct TimelineView: View {
         case let .sound(id)?:
             if let s = editor.sounds.first(where: { $0.id == id }) {
                 Button("Duplicate") { editor.duplicateSound(id) }
-                if editor.canReattach(s) { Button("Re-attach") { editor.reattach(id) } }
+                if editor.canReattach(s) { Button("Restore to Clip") { editor.reattach(id) } }
                 Button(s.muted ? "Unmute" : "Mute") { editor.updateSound(id) { $0.muted.toggle() } }
                 Divider()
                 Button("Delete", role: .destructive) { editor.deleteSound(id) }

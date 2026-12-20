@@ -1106,21 +1106,44 @@ extension Editor {
     /// Puts a detached sound back into its clip (or overlay), which plays with sound again.
     func reattach(_ id: Int64) {
         guard let s = edit.sounds.first(where: { $0.id == id }), canReattach(s), let from = s.from else { return }
+        restoreAudio(from, taking: s)
+    }
+
+    /// Whether clip or overlay `owner` has its sound detached (so Restore Audio applies).
+    func isDetached(_ owner: Int64) -> Bool {
+        clips.contains { $0.id == owner && $0.soundDetached } || overlays.contains { $0.id == owner && $0.soundDetached }
+    }
+
+    /// Clip or overlay `owner` plays its own sound again, even if the detached sound was deleted.
+    /// Its sound on the audio lane (if still there) goes, its volume and mute coming back with it;
+    /// copies made of that sound stay.
+    func restoreAudio(_ owner: Int64, taking piece: Sound? = nil) {
+        guard isDetached(owner) else { return }
+        let s = piece ?? edit.sounds.first { $0.from == owner && $0.linked } ?? edit.sounds.first { $0.from == owner }
         pause()
         change(refresh: .all) { e in
-            e.sounds.removeAll { $0.from == from }
-            if let i = e.clips.firstIndex(where: { $0.id == from }) {
+            if let s { e.sounds.removeAll { $0.id == s.id } }
+            if let i = e.clips.firstIndex(where: { $0.id == owner }) {
                 e.clips[i].soundDetached = false
-                e.clips[i].volume = s.volume
-                e.clips[i].muted = false
+                if let s {
+                    e.clips[i].volume = s.volume
+                    e.clips[i].muted = s.muted
+                }
             }
-            if let i = e.overlays.firstIndex(where: { $0.id == from }) {
+            if let i = e.overlays.firstIndex(where: { $0.id == owner }) {
                 e.overlays[i].soundDetached = false
-                e.overlays[i].volume = s.volume
-                e.overlays[i].muted = false
+                if let s {
+                    e.overlays[i].volume = s.volume
+                    e.overlays[i].muted = s.muted
+                }
             }
         }
-        selectedSound = nil
+        if let s, selectedSound == s.id { selectedSound = nil }
+    }
+
+    /// Restore Audio for the selected clip or overlay.
+    func restoreSelectedAudio() {
+        if let c = selectedClip { restoreAudio(c.id) } else if let o = selectedOverlayClip { restoreAudio(o.id) }
     }
 
     func deleteSound(_ id: Int64) {

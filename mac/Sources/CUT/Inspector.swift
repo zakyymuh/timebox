@@ -318,7 +318,7 @@ private struct SoundPanel: View {
         Header(s.isMusic ? "Audio" : "Sound")
         HStack {
             if !s.isMusic {
-                SmallButton("Re-attach", "arrow.uturn.up") { editor.reattach(s.id) }.disabled(!editor.canReattach(s))
+                SmallButton("Restore to clip", "arrow.uturn.up") { editor.reattach(s.id) }.disabled(!editor.canReattach(s))
             }
             SmallButton("Delete", "trash") { editor.deleteSound(s.id) }
         }
@@ -333,12 +333,12 @@ private struct DetachedNote: View {
     let owner: Int64
 
     var body: some View {
-        Text("Its sound is on an audio lane.").font(.system(size: 11)).foregroundStyle(Palette.muted)
+        let sound = editor.detachedSound(of: owner)
+        Text(sound == nil ? "Its sound was detached and then deleted, so it plays silent." : "Its sound is on an audio lane.")
+            .font(.system(size: 11)).foregroundStyle(Palette.muted)
         HStack {
-            if let s = editor.detachedSound(of: owner) {
-                SmallButton("Select sound", "waveform") { editor.selectSound(s.id) }
-                SmallButton("Re-attach", "arrow.uturn.up") { editor.reattach(s.id) }
-            }
+            if let s = sound { SmallButton("Select sound", "waveform") { editor.selectSound(s.id) } }
+            SmallButton("Restore audio", "arrow.uturn.up") { editor.restoreAudio(owner) }
         }
     }
 }
