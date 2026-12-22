@@ -37,8 +37,8 @@ private let three = [clip(1, 5_000), clip(2, 3_000, 1_000, 3_000), clip(3, 4_000
 }
 
 @Test func trimOnASourceShorterThanTheMinimumKeepsTheWholeSource() {
-    let c = Timeline.trim([clip(1, 200)], 0, startMs: 50, endMs: 100)[0]
-    #expect(c.startMs == 0 && c.endMs == 200)
+    let c = Timeline.trim([clip(1, 80)], 0, startMs: 20, endMs: 40)[0]
+    #expect(c.startMs == 0 && c.endMs == 80)
 }
 
 @Test func locateMapsTimelineTimeIntoTheRightSource() {
@@ -59,8 +59,8 @@ private let three = [clip(1, 5_000), clip(2, 3_000, 1_000, 3_000), clip(3, 4_000
 }
 
 @Test func splitTooCloseToAnEdgeDoesNothing() {
-    #expect(Timeline.split(three, atMs: 5_100, newId: 9) == three)
-    #expect(Timeline.split(three, atMs: 6_900, newId: 9) == three)
+    #expect(Timeline.split(three, atMs: 5_050, newId: 9) == three)
+    #expect(Timeline.split(three, atMs: 6_950, newId: 9) == three)
 }
 
 @Test func exportIs60FpsOnlyWhenEveryClipIs() {

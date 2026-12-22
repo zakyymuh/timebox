@@ -259,7 +259,7 @@ public struct OverlayClip: Laned, Equatable, Codable, Identifiable, Sendable {
 
 /// The lane rules shared by audio lanes and overlay lines.
 public enum Lanes {
-    public static let minMs: Int64 = 300
+    public static let minMs: Int64 = 100
 
     /// No two pieces on one lane overlap: a piece that would is bumped to the next lane up that
     /// is free (a new one if none is). `first` keeps its lane and others give way. Then empty

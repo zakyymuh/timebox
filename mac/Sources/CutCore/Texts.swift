@@ -66,7 +66,7 @@ public enum Fonts {
 /// The rules for the text track. Every edit returns a new list; boxes stay inside the video.
 public enum Texts {
     public static let defaultMs: Int64 = 3000
-    public static let minMs: Int64 = 300
+    public static let minMs: Int64 = 100
     public static let minSize = 0.015
     public static let maxSize = 0.25
 

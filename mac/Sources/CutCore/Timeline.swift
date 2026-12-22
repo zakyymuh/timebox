@@ -119,7 +119,7 @@ public struct Spot: Equatable, Sendable {
 /// is at least `minClipMs` long and stays inside its source. The same rules as the phone app.
 public enum Timeline {
     /// Shorter than this and a clip can't be seen or grabbed on the timeline.
-    public static let minClipMs: Int64 = 300
+    public static let minClipMs: Int64 = 100
 
     public static func totalMs(_ clips: [Clip]) -> Int64 { clips.reduce(0) { $0 + $1.lengthMs } }
 

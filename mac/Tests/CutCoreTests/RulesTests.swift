@@ -89,7 +89,7 @@ private let steady = "a b c d e f g".split(separator: " ").enumerated().map { i,
     #expect(texts[0].size == Texts.maxSize && texts[0].x == 0)
     texts = Texts.add([], id: 1, atMs: 0, totalMs: 10_000)
     #expect(Texts.split(texts, id: 1, atMs: 1000, newId: 2).map(\.startMs) == [0, 1000])
-    #expect(Texts.split(texts, id: 1, atMs: 100, newId: 2) == texts)
+    #expect(Texts.split(texts, id: 1, atMs: 50, newId: 2) == texts)
     #expect(Texts.moveTo(texts, id: 1, startMs: 9000, totalMs: 10_000)[0].startMs == 7000)
     #expect(Texts.fit(Texts.copy(texts, id: 1, newId: 2, totalMs: 10_000), totalMs: 2000).map(\.endMs) == [2000])
 }
