@@ -163,7 +163,7 @@ public struct CaptionStyle: Equatable, Codable, Sendable {
 /// The rules for auto captions. Lines are kept in time order and never overlap; every edit returns
 /// a new list. The same rules as the phone app.
 public enum Captions {
-    public static let minMs: Int64 = 300
+    public static let minMs: Int64 = 100
     /// A silence this long always starts a new line.
     public static let pauseMs: Int64 = 700
     /// A line stays up this long after its last word (unless the next line starts first).

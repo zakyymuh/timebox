@@ -135,7 +135,7 @@ Hidden dev modes, handy from Terminal:
 
 ## Batch 8: reverse, clipboard, caption spot and per-line style
 
-- **Trims at the shortest** stop: dragging an end handle left past 0.3 s no longer slides the start
+- **Trims at the shortest** stop: dragging an end handle left past the 0.1 s minimum no longer slides the start
   back (`right:` on `Timeline.trim`, `Texts.trim`, `Captions.trim`); edge auto-scroll stops when a
   trim stops changing.
 - **Reverse** (clip/overlay panel, right-click, Video › Reverse): `Reverser` writes a backwards copy

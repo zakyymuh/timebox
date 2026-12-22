@@ -58,7 +58,7 @@ private func music(_ id: Int64, at: Int64, length: Int64, lane: Int) -> Sound {
     #expect(still.isStill && still.freezeMs == 2000 && still.lengthMs == 3000 && still.gain == 0)
     #expect(Timeline.totalMs(next) == 9000)
     // Near the start of a clip it goes before it, no sliver split off.
-    let (early, i) = Timeline.freeze(clips, atMs: 100, stillId: 5, splitId: 6)!
+    let (early, i) = Timeline.freeze(clips, atMs: 50, stillId: 5, splitId: 6)!
     #expect(i == 0 && early.map(\.id) == [5, 1])
     // A still trims like a clip, out to a minute.
     let longer = Timeline.trim(next, 1, startMs: still.startMs, endMs: still.startMs + 90_000)
