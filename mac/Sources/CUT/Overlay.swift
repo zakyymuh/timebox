@@ -50,6 +50,8 @@ struct OverlayItem {
     let rect: CGRect
     /// The text box it shows, if it's one (captions aren't).
     let textId: Int64?
+    /// The caption line it shows, if it's one.
+    var captionId: Int64? = nil
 }
 
 /// Draws text boxes and captions at export size. The preview shows the same images scaled down,
@@ -68,8 +70,9 @@ enum Overlay {
             guard let image = textImage(box) else { continue }
             items.append(OverlayItem(image: image, rect: centred(image, x: box.x * frame.width, y: box.y * frame.height), textId: box.id))
         }
-        if let line = Captions.at(captions, ms), let image = captionImage(line, spoken: line.spoken(at: ms), style: style) {
-            items.append(OverlayItem(image: image, rect: centred(image, x: frame.width / 2, y: style.y * frame.height), textId: nil))
+        if let line = Captions.at(captions, ms), let image = captionImage(line, spoken: line.spoken(at: ms), style: style.look(for: line)) {
+            items.append(OverlayItem(image: image, rect: centred(image, x: style.x * frame.width, y: style.y * frame.height),
+                                     textId: nil, captionId: line.id))
         }
         return items
     }
@@ -100,20 +103,39 @@ enum Overlay {
     static func captionImage(_ caption: Caption, spoken: Int, style: CaptionStyle) -> CGImage? {
         guard !caption.words.isEmpty else { return nil }
         let lit = style.highlightOn ? spoken : -1
-        let key = "c|\(caption.text)|\(lit)|\(style)" as NSString
+        // Where it sits doesn't change the picture.
+        var look = style
+        look.x = 0.5
+        look.y = 0.5
+        look.position = 0
+        look.perLine = 0
+        let key = "c|\(caption.text)|\(lit)|\(look)" as NSString
         if let hit = cache.object(forKey: key) { return hit }
         let textSize = style.size * frame.height
         let font = FontBook.font(style.font, weight: style.weight, size: textSize)
         let text = NSMutableAttributedString(string: caption.text, attributes: attributes(font, cgColor(style.color)))
+        var pill: (NSRange, CGColor)?
         if caption.words.indices.contains(lit) {
             let from = caption.words.prefix(lit).reduce(0) { $0 + ($1.text as NSString).length + 1 }
             let range = NSRange(location: from, length: (caption.words[lit].text as NSString).length)
-            text.addAttribute(NSAttributedString.Key(kCTForegroundColorAttributeName as String), value: cgColor(style.highlight), range: range)
+            let ink = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
+            switch style.effect {
+            case SpokenEffect.pill:
+                // A box in the highlight colour; the word turns dark or light against it.
+                pill = (range, cgColor(style.highlight))
+                text.addAttribute(ink, value: luminance(style.highlight) > 0.6 ? cgColor(0xFF1C_1D20) : cgColor(0xFFFF_FFFF), range: range)
+            case SpokenEffect.pop:
+                text.addAttribute(ink, value: cgColor(style.highlight), range: range)
+                text.addAttribute(NSAttributedString.Key(kCTFontAttributeName as String),
+                                  value: FontBook.font(style.font, weight: style.weight, size: textSize * 1.18), range: range)
+            default:
+                text.addAttribute(ink, value: cgColor(style.highlight), range: range)
+            }
         }
         let image = render(text, textSize: textSize, maxWidth: frame.width * 0.86,
                            pad: textSize * (style.box ? 0.4 : 0.3),
                            fill: style.box ? CGColor(srgbRed: 0x1C / 255, green: 0x1D / 255, blue: 0x20 / 255, alpha: 205 / 255) : nil,
-                           shadow: style.box ? nil : (0.14, 0.05, 170 / 255))
+                           shadow: style.box ? nil : (0.14, 0.05, 170 / 255), pill: pill)
         if let image { cache.setObject(image, forKey: key) }
         return image
     }
@@ -133,7 +155,8 @@ enum Overlay {
 
     /// Lays the text out centred, at most `maxWidth` wide, on an optional rounded box.
     private static func render(_ text: NSAttributedString, textSize: CGFloat, maxWidth: CGFloat, pad: CGFloat,
-                               fill: CGColor?, shadow: (blur: CGFloat, drop: CGFloat, alpha: CGFloat)?) -> CGImage? {
+                               fill: CGColor?, shadow: (blur: CGFloat, drop: CGFloat, alpha: CGFloat)?,
+                               pill: (NSRange, CGColor)? = nil) -> CGImage? {
         let setter = CTFramesetterCreateWithAttributedString(text)
         let fit = CTFramesetterSuggestFrameSizeWithConstraints(
             setter, CFRange(location: 0, length: 0), nil, CGSize(width: maxWidth, height: .greatestFiniteMagnitude), nil)
@@ -150,14 +173,37 @@ enum Overlay {
                                cornerWidth: textSize * 0.3, cornerHeight: textSize * 0.3, transform: nil))
             ctx.fillPath()
         }
+        let frame = CTFramesetterCreateFrame(setter, CFRange(location: 0, length: 0),
+                                             CGPath(rect: CGRect(x: pad, y: pad, width: w, height: h), transform: nil), nil)
+        if let (range, color) = pill { drawPill(frame, range: range, color: color, at: CGPoint(x: pad, y: pad), textSize: textSize, in: ctx) }
         if let shadow {
             ctx.setShadow(offset: CGSize(width: 0, height: -textSize * shadow.drop), blur: textSize * shadow.blur,
                           color: CGColor(gray: 0, alpha: shadow.alpha))
         }
-        let frame = CTFramesetterCreateFrame(setter, CFRange(location: 0, length: 0),
-                                             CGPath(rect: CGRect(x: pad, y: pad, width: w, height: h), transform: nil), nil)
         CTFrameDraw(frame, ctx)
         return ctx.makeImage()
+    }
+
+    /// A rounded box behind the characters `range` of the laid-out `frame` (whose path starts at `origin`).
+    private static func drawPill(_ frame: CTFrame, range: NSRange, color: CGColor, at origin: CGPoint, textSize: CGFloat,
+                                 in ctx: CGContext) {
+        guard let lines = CTFrameGetLines(frame) as? [CTLine] else { return }
+        var origins = [CGPoint](repeating: .zero, count: lines.count)
+        CTFrameGetLineOrigins(frame, CFRange(location: 0, length: 0), &origins)
+        for (line, o) in zip(lines, origins) {
+            let r = CTLineGetStringRange(line)
+            let lo = max(range.location, r.location), hi = min(range.location + range.length, r.location + r.length)
+            guard lo < hi else { continue }
+            let x0 = CTLineGetOffsetForStringIndex(line, lo, nil), x1 = CTLineGetOffsetForStringIndex(line, hi, nil)
+            var ascent: CGFloat = 0, descent: CGFloat = 0
+            _ = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+            let padX = textSize * 0.18, padY = textSize * 0.08
+            let box = CGRect(x: origin.x + o.x + x0 - padX, y: origin.y + o.y - descent - padY,
+                             width: x1 - x0 + padX * 2, height: ascent + descent + padY * 2)
+            ctx.setFillColor(color)
+            ctx.addPath(CGPath(roundedRect: box, cornerWidth: textSize * 0.22, cornerHeight: textSize * 0.22, transform: nil))
+            ctx.fillPath()
+        }
     }
 
     /// Draws `items` into a video frame of `size` whose context has y pointing up (a pixel buffer).

@@ -37,6 +37,18 @@ final class Editor {
     private(set) var selectedSound: Int64?
     /// The empty overlay row was clicked: Add clips puts videos there (on this line) as overlays.
     var overlayTarget: Int?
+    /// Clips and overlays whose reversed copy is being made.
+    var reversing: Set<Int64> = []
+    /// What ⌘C or ⌘X took (it stays across drafts while the app is open).
+    var clipboard: Clipboard?
+
+    enum Clipboard {
+        /// A clip, and its detached sound if it has one.
+        case clip(Clip, Sound?)
+        case overlay(OverlayClip, Sound?)
+        case sound(Sound)
+        case text(TextBox)
+    }
     /// Snap guides while a text is dragged on the preview.
     var guides: (vertical: Bool, horizontal: Bool) = (false, false)
     /// While a text or box is dragged: the Reels/TikTok safe zone shows, with the lines it's
@@ -247,6 +259,13 @@ final class Editor {
                     width: Int(shown.width), height: Int(shown.height))
     }
 
+    /// The reversed copy of `url`, made (in the background, once) if it isn't cached yet.
+    fileprivate func loadReversed(_ url: URL) async throws {
+        let key = sourceKey(url, reversed: true)
+        if sources[key] != nil { return }
+        sources[key] = try await Task.detached(priority: .userInitiated) { try await Reverser.load(url) }.value
+    }
+
     private func source(_ url: URL) async throws -> Source {
         if let known = sources[url] { return known }
         let s = try await Source.load(url)
@@ -338,7 +357,7 @@ final class Editor {
     func trim(_ index: Int, startMs: Int64, endMs: Int64, left: Bool) {
         guard let from = trimFrom, let base = trimBase, clips.indices.contains(index) else { return }
         change("trim-\(clips[index].id)") { e in
-            let trimmed = Timeline.trim(e.clips, index, startMs: startMs, endMs: endMs)
+            let trimmed = Timeline.trim(e.clips, index, startMs: startMs, endMs: endMs, right: !left)
             let texts = e.texts
             e = base.reclipped(trimmed, base: base)
             // Texts stay put while dragging; they're cut to the new end when the drag ends.
@@ -471,8 +490,8 @@ final class Editor {
         change("tmove-\(id)") { $0.texts = Texts.moveTo($0.texts, id: id, startMs: startMs, totalMs: totalMs) }
     }
 
-    func trimText(_ id: Int64, startMs: Int64, endMs: Int64) {
-        change("ttrim-\(id)") { $0.texts = Texts.trim($0.texts, id: id, startMs: startMs, endMs: endMs, totalMs: totalMs) }
+    func trimText(_ id: Int64, startMs: Int64, endMs: Int64, right: Bool = false) {
+        change("ttrim-\(id)") { $0.texts = Texts.trim($0.texts, id: id, startMs: startMs, endMs: endMs, totalMs: totalMs, right: right) }
     }
 
     func duplicateText(_ id: Int64) {
@@ -572,8 +591,10 @@ final class Editor {
         change { $0.captions = Captions.mergeUp($0.captions, id: id) }
     }
 
-    func trimCaption(_ id: Int64, startMs: Int64, endMs: Int64) {
-        change("ctrim-\(id)") { $0.captions = Captions.trim($0.captions, id: id, startMs: startMs, endMs: endMs, totalMs: totalMs) }
+    func trimCaption(_ id: Int64, startMs: Int64, endMs: Int64, right: Bool = false) {
+        change("ctrim-\(id)") {
+            $0.captions = Captions.trim($0.captions, id: id, startMs: startMs, endMs: endMs, totalMs: totalMs, right: right)
+        }
     }
 
     func deleteCaption(_ id: Int64) {
@@ -595,6 +616,49 @@ final class Editor {
             e.captionStyle = style
         }
     }
+
+    /// The style controls: the selected caption line's own look, or (none selected) every line's.
+    /// Lines that look like all the others keep no look of their own.
+    func setCaptionLook(_ look: CaptionStyle) {
+        if let id = selectedCaption, edit.captions.contains(where: { $0.id == id }) {
+            change { e in
+                guard let i = e.captions.firstIndex(where: { $0.id == id }) else { return }
+                e.captions[i].style = look.sameLook(e.captionStyle) ? nil : look
+            }
+        } else {
+            change { e in
+                let old = e.captionStyle
+                var shared = old
+                shared = shared.carrying(from: old, to: look)
+                e.captionStyle = shared
+                for i in e.captions.indices {
+                    guard let own = e.captions[i].style else { continue }
+                    let n = own.carrying(from: old, to: shared)
+                    e.captions[i].style = n.sameLook(shared) ? nil : n
+                }
+            }
+        }
+    }
+
+    /// Every line gets line `id`'s look.
+    func applyCaptionLookToAll(_ id: Int64) {
+        guard let c = edit.captions.first(where: { $0.id == id }) else { return }
+        change { e in
+            e.captionStyle = e.captionStyle.carrying(from: e.captionStyle, to: e.captionStyle.look(for: c))
+            for i in e.captions.indices { e.captions[i].style = nil }
+        }
+    }
+
+    /// All captions to (`x`, `y`), fractions of the frame (a drag on the preview).
+    func moveCaptions(x: Double, y: Double) {
+        change("cspot") { e in
+            e.captionStyle.x = min(max(x, 0), 1)
+            e.captionStyle.y = min(max(y, 0), 1)
+            e.captionStyle.position = -1
+        }
+    }
+
+    func presetCaptions(_ position: Int) { change { $0.captionStyle.preset(position) } }
 
     // MARK: Playback
 
@@ -948,11 +1012,17 @@ final class Editor {
             for url in music {
                 do { try await loadSound(url) } catch { missing.append(url.lastPathComponent) }
             }
+            // Reversed pieces need their reversed copy (made again if the cache was cleared).
+            let backwards = Set(draft.edit.clips.filter(\.reversed).map(\.url) + draft.edit.overlays.filter(\.reversed).map(\.url)
+                + draft.edit.sounds.filter(\.reversed).map(\.url))
+            for url in backwards where sources[url] != nil {
+                do { try await loadReversed(url) } catch { missing.append(url.lastPathComponent + " (reversed)") }
+            }
             loading -= 1
             if !missing.isEmpty {
-                edit.clips.removeAll { sources[$0.url] == nil }
-                edit.overlays.removeAll { sources[$0.url] == nil }
-                edit.sounds.removeAll { sources[$0.url] == nil && soundFiles[$0.url] == nil }
+                edit.clips.removeAll { sources[sourceKey($0.url, reversed: $0.reversed)] == nil }
+                edit.overlays.removeAll { sources[sourceKey($0.url, reversed: $0.reversed)] == nil }
+                edit.sounds.removeAll { sources[sourceKey($0.url, reversed: $0.reversed)] == nil && soundFiles[$0.url] == nil }
                 Self.fitted(&edit)
                 problem = "These files were moved or deleted, so their clips were left out: \(missing.joined(separator: ", "))"
             }
@@ -1080,7 +1150,7 @@ extension Editor {
                 e.clips[i].soundDetached = true
                 e.sounds.append(Sound(id: e.nextId, url: c.url, sourceMs: c.sourceMs, startMs: c.startMs, endMs: c.endMs,
                                       atMs: at, lane: Lanes.free(e.sounds, atMs: at, untilMs: at + c.lengthMs),
-                                      volume: c.muted ? 0 : c.volume, from: c.id, linked: true))
+                                      volume: c.muted ? 0 : c.volume, from: c.id, linked: true, reversed: c.reversed))
             }
         } else if let o = selectedOverlayClip {
             guard !o.soundDetached, o.freezeMs == nil, sources[o.url]?.audio != nil else { return }
@@ -1090,7 +1160,7 @@ extension Editor {
                 e.overlays[i].soundDetached = true
                 e.sounds.append(Sound(id: e.nextId, url: o.url, sourceMs: o.sourceMs, startMs: o.startMs, endMs: o.endMs,
                                       atMs: o.atMs, lane: Lanes.free(e.sounds, atMs: o.atMs, untilMs: o.untilMs),
-                                      volume: o.muted ? 0 : o.volume, from: o.id, linked: true))
+                                      volume: o.muted ? 0 : o.volume, from: o.id, linked: true, reversed: o.reversed))
             }
         }
     }
@@ -1504,5 +1574,193 @@ extension Editor {
             }
             if let lastId { selectOverlay(lastId) }
         }
+    }
+}
+
+// MARK: - Reverse, cut, copy and paste
+
+extension Editor {
+    func isReversed(_ id: Int64) -> Bool {
+        clips.first { $0.id == id }?.reversed ?? overlays.first { $0.id == id }?.reversed ?? false
+    }
+
+    /// Clip or overlay `id` plays the other way. The first time a file is reversed its backwards
+    /// copy is made in the background (the piece shows a spinner); after that it's instant.
+    func toggleReverse(_ id: Int64) {
+        guard !reversing.contains(id) else { return }
+        let clip = clips.first { $0.id == id }
+        let overlay = overlays.first { $0.id == id }
+        guard let url = clip?.url ?? overlay?.url, clip?.isStill != true, overlay?.freezeMs == nil else { return }
+        let apply = { [weak self] in
+            guard let self else { return }
+            self.pause()
+            self.change(refresh: .all) { e in e = clip != nil ? e.flippingClip(id) : e.flippingOverlay(id) }
+        }
+        if isReversed(id) || sources[sourceKey(url, reversed: true)] != nil {
+            apply()
+            return
+        }
+        reversing.insert(id)
+        Task {
+            do {
+                try await loadReversed(url)
+                reversing.remove(id)
+                apply()
+            } catch {
+                reversing.remove(id)
+                problem = "Couldn't reverse \(url.lastPathComponent): \(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// Reverse for the selected clip or overlay.
+    func toggleReverseSelected() {
+        if let c = selectedClip { toggleReverse(c.id) } else if let o = selectedOverlayClip { toggleReverse(o.id) }
+    }
+
+    // MARK: Clipboard
+
+    /// Whether something is selected that ⌘C can take.
+    var canCopy: Bool { selectedBox != nil || selectedOverlay != nil || selectedSound != nil || selectedClip != nil }
+
+    /// ⌘C: the selected text, overlay, sound or clip (with its detached sound).
+    func copySelection() {
+        if let t = selectedBox {
+            clipboard = .text(t)
+        } else if let o = selectedOverlayClip {
+            clipboard = .overlay(o, o.soundDetached ? edit.sounds.first { $0.from == o.id && $0.linked } : nil)
+        } else if let s = selectedSoundPiece {
+            clipboard = .sound(s)
+        } else if let c = selectedClip {
+            clipboard = .clip(c, c.soundDetached ? edit.sounds.first { $0.from == c.id && $0.linked } : nil)
+        }
+    }
+
+    /// ⌘X: copy, then delete.
+    func cutSelection() {
+        guard canCopy else { return }
+        if selectedClip != nil, selectedBox == nil, selectedOverlay == nil, selectedSound == nil, clips.count < 2 {
+            problem = "The video needs at least one clip."
+            return
+        }
+        copySelection()
+        delete()
+    }
+
+    /// ⌘V: what was copied, at the playhead. A clip goes in at the cut nearest the playhead; the
+    /// others start at the playhead on their lane (or the next free one up).
+    func paste() {
+        guard let board = clipboard, !clips.isEmpty else { return }
+        pause()
+        Task {
+            do {
+                switch board {
+                case let .clip(c, sound):
+                    try await ready(c.url, reversed: c.reversed)
+                    pasteClip(c, sound)
+                case let .overlay(o, sound):
+                    try await ready(o.url, reversed: o.reversed)
+                    pasteOverlay(o, sound)
+                case let .sound(s):
+                    if s.isMusic { try await loadSound(s.url) } else { try await ready(s.url, reversed: s.reversed) }
+                    pasteSound(s)
+                case let .text(t):
+                    pasteText(t)
+                }
+            } catch {
+                problem = "Couldn't paste: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// A source (and its filmstrip, and its reversed copy) loaded for pasting into this draft.
+    private func ready(_ url: URL, reversed: Bool) async throws {
+        _ = try await loadClip(url, id: 0)
+        if reversed { try await loadReversed(url) }
+    }
+
+    /// The cut between main clips nearest the playhead.
+    private var nearestCut: Int {
+        var best = 0
+        var distance = Int64.max
+        for i in 0...clips.count {
+            let d = abs(Timeline.startOf(clips, i) - positionMs)
+            if d < distance { (best, distance) = (i, d) }
+        }
+        return best
+    }
+
+    private func pasteClip(_ clip: Clip, _ sound: Sound?) {
+        let at = nearestCut
+        let id = edit.nextId
+        change(refresh: .all) { e in
+            var c = clip
+            c.id = id
+            var list = e.clips
+            list.insert(c, at: at)
+            e = e.reclipped(list, base: e)
+            // Its detached sound comes along, linked to the copy.
+            if c.soundDetached, !e.sounds.contains(where: { $0.from == id }), var s = sound {
+                s.id = e.nextId
+                s.from = id
+                s.linked = true
+                s.atMs = Timeline.startOf(e.clips, at)
+                s.lane = Lanes.free(e.sounds, atMs: s.atMs, untilMs: s.atMs + c.lengthMs)
+                e.sounds.append(s)
+                e = e.settled()
+            }
+        }
+        select(at)
+    }
+
+    private func pasteOverlay(_ overlay: OverlayClip, _ sound: Sound?) {
+        let id = edit.nextId
+        change(refresh: .all) { e in
+            var o = overlay
+            o.id = id
+            o.atMs = min(positionMs, max(e.totalMs - o.lengthMs, 0))
+            o.lane = Lanes.freeFrom(overlay.lane, e.overlays, atMs: o.atMs, untilMs: o.untilMs)
+            o.anchorClip = nil
+            if let a = Pieces.anchor(e.clips, atMs: o.atMs) {
+                o.anchorClip = a.clip
+                o.anchorMs = a.sourceMs
+            }
+            e.overlays.append(o)
+            if o.soundDetached, var s = sound {
+                s.id = id + 1
+                s.from = id
+                s.linked = true
+                s.atMs = o.atMs
+                s.lane = Lanes.free(e.sounds, atMs: o.atMs, untilMs: o.untilMs)
+                e.sounds.append(s)
+            }
+        }
+        selectOverlay(id)
+    }
+
+    private func pasteSound(_ sound: Sound) {
+        let id = edit.nextId
+        change(refresh: .all) { e in
+            var s = sound
+            s.id = id
+            s.linked = false
+            s.atMs = min(positionMs, max(e.totalMs - s.lengthMs, 0))
+            s.lane = Lanes.freeFrom(sound.lane, e.sounds, atMs: s.atMs, untilMs: s.untilMs)
+            e.sounds.append(s)
+        }
+        selectSound(id)
+    }
+
+    private func pasteText(_ text: TextBox) {
+        let id = edit.nextId
+        let length = text.endMs - text.startMs
+        change { e in
+            var t = text
+            t.id = id
+            t.startMs = max(min(positionMs, e.totalMs - length), 0)
+            t.endMs = min(t.startMs + length, e.totalMs)
+            e.texts.append(t)
+        }
+        selectText(id)
     }
 }

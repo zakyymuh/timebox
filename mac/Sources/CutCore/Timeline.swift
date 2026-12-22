@@ -25,11 +25,14 @@ public struct Clip: Equatable, Identifiable, Codable, Sendable {
     /// are then a made-up range far past any real footage (from `Clip.stillBase`), only there to
     /// give it a length that trims like any clip's.
     public var freezeMs: Int64?
+    /// Plays backwards, from a reversed copy of the source. Its times (`startMs`, `endMs`,
+    /// `freezeMs`) are then times in that reversed copy: source time `t` is `sourceMs - t` there.
+    public var reversed: Bool
 
     public init(id: Int64, url: URL, sourceMs: Int64, startMs: Int64 = 0, endMs: Int64? = nil,
                 frameRate: Float = 30, width: Int = 1080, height: Int = 1920,
                 framing: Framing = Framing(), volume: Float = 1, muted: Bool = false, soundDetached: Bool = false,
-                adjust: Adjust = Adjust(), freezeMs: Int64? = nil) {
+                adjust: Adjust = Adjust(), freezeMs: Int64? = nil, reversed: Bool = false) {
         self.id = id
         self.url = url
         self.sourceMs = sourceMs
@@ -44,11 +47,12 @@ public struct Clip: Equatable, Identifiable, Codable, Sendable {
         self.soundDetached = soundDetached
         self.adjust = adjust
         self.freezeMs = freezeMs
+        self.reversed = reversed
     }
 
     enum CodingKeys: String, CodingKey {
         case id, url, sourceMs, startMs, endMs, frameRate, width, height, framing, volume, muted, soundDetached, adjust
-        case freezeMs
+        case freezeMs, reversed
     }
 
     /// Older drafts have no `soundDetached` or `adjust`.
@@ -68,6 +72,16 @@ public struct Clip: Equatable, Identifiable, Codable, Sendable {
         soundDetached = try c.decodeIfPresent(Bool.self, forKey: .soundDetached) ?? false
         adjust = try c.decodeIfPresent(Adjust.self, forKey: .adjust) ?? Adjust()
         freezeMs = try c.decodeIfPresent(Int64.self, forKey: .freezeMs)
+        reversed = try c.decodeIfPresent(Bool.self, forKey: .reversed) ?? false
+    }
+
+    /// The same stretch of footage, played the other way: its times flip into the other copy's.
+    public func flipped() -> Clip {
+        var c = self
+        c.reversed.toggle()
+        c.startMs = sourceMs - endMs
+        c.endMs = sourceMs - startMs
+        return c
     }
 
     /// What the sound is played at: 0 when muted, detached or a still.
@@ -85,7 +99,7 @@ public struct Clip: Equatable, Identifiable, Codable, Sendable {
     public static func still(of clip: Clip, atSourceMs sourceMs: Int64, id: Int64, lengthMs: Int64 = 3000) -> Clip {
         Clip(id: id, url: clip.url, sourceMs: stillBase + maxStillMs, startMs: stillBase, endMs: stillBase + lengthMs,
              frameRate: clip.frameRate, width: clip.width, height: clip.height, framing: clip.framing,
-             adjust: clip.adjust, freezeMs: min(max(sourceMs, 0), max(clip.endMs - 50, 0)))
+             adjust: clip.adjust, freezeMs: min(max(sourceMs, 0), max(clip.endMs - 50, 0)), reversed: clip.reversed)
     }
 
     public var lengthMs: Int64 { endMs - startMs }
@@ -131,12 +145,15 @@ public enum Timeline {
 
     /// Sets clip `index` to play `startMs`..`endMs` of its source, clamped to the source and kept
     /// at least `minClipMs` long. When the two would cross, the start gives way.
-    public static func trim(_ clips: [Clip], _ index: Int, startMs: Int64, endMs: Int64) -> [Clip] {
+    /// With `right` (the end handle dragged) the start stays put: at the shortest the end just
+    /// stops, instead of the start sliding back.
+    public static func trim(_ clips: [Clip], _ index: Int, startMs: Int64, endMs: Int64, right: Bool = false) -> [Clip] {
         guard clips.indices.contains(index) else { return clips }
         var list = clips
         let clip = list[index]
         let minimum = min(minClipMs, clip.sourceMs)
-        let end = min(max(endMs, minimum), clip.sourceMs)
+        let floor = right ? min(max(startMs, 0), clip.sourceMs - minimum) + minimum : minimum
+        let end = min(max(endMs, floor), clip.sourceMs)
         let start = min(max(startMs, 0), end - minimum)
         list[index].startMs = start
         list[index].endMs = end

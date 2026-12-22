@@ -36,10 +36,12 @@ public struct Sound: Laned, Equatable, Codable, Identifiable, Sendable {
     public var from: Int64?
     public var linked: Bool
     public var muted: Bool
+    /// Comes from the reversed copy of its source (a reversed clip's detached sound).
+    public var reversed: Bool
 
     public init(id: Int64, url: URL, sourceMs: Int64, startMs: Int64 = 0, endMs: Int64? = nil, atMs: Int64 = 0,
                 lane: Int = 0, volume: Float = 1, fadeInMs: Int64 = 0, fadeOutMs: Int64 = 0,
-                from: Int64? = nil, linked: Bool = false, muted: Bool = false) {
+                from: Int64? = nil, linked: Bool = false, muted: Bool = false, reversed: Bool = false) {
         self.id = id
         self.url = url
         self.sourceMs = sourceMs
@@ -53,10 +55,11 @@ public struct Sound: Laned, Equatable, Codable, Identifiable, Sendable {
         self.from = from
         self.linked = linked
         self.muted = muted
+        self.reversed = reversed
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, url, sourceMs, startMs, endMs, atMs, lane, volume, fadeInMs, fadeOutMs, from, linked, muted
+        case id, url, sourceMs, startMs, endMs, atMs, lane, volume, fadeInMs, fadeOutMs, from, linked, muted, reversed
     }
 
     /// Sounds saved before they could be muted have no `muted`.
@@ -68,7 +71,8 @@ public struct Sound: Laned, Equatable, Codable, Identifiable, Sendable {
                   lane: try c.decode(Int.self, forKey: .lane), volume: try c.decode(Float.self, forKey: .volume),
                   fadeInMs: try c.decode(Int64.self, forKey: .fadeInMs), fadeOutMs: try c.decode(Int64.self, forKey: .fadeOutMs),
                   from: try c.decodeIfPresent(Int64.self, forKey: .from), linked: try c.decode(Bool.self, forKey: .linked),
-                  muted: try c.decodeIfPresent(Bool.self, forKey: .muted) ?? false)
+                  muted: try c.decodeIfPresent(Bool.self, forKey: .muted) ?? false,
+                  reversed: try c.decodeIfPresent(Bool.self, forKey: .reversed) ?? false)
     }
 
     /// What it plays at: 0 when muted.
@@ -151,11 +155,14 @@ public struct OverlayClip: Laned, Equatable, Codable, Identifiable, Sendable {
     public var muted: Bool
     /// A still: the source frame it holds (see `Clip.freezeMs`).
     public var freezeMs: Int64?
+    /// Plays backwards (see `Clip.reversed`).
+    public var reversed: Bool
 
     public init(id: Int64, url: URL, sourceMs: Int64, startMs: Int64 = 0, endMs: Int64? = nil, frameRate: Float = 30,
                 width: Int = 1080, height: Int = 1920, atMs: Int64 = 0, lane: Int = 0, framing: Framing = Framing(),
                 look: OverlayLook = OverlayLook(), soundDetached: Bool = false, anchorClip: Int64? = nil, anchorMs: Int64 = 0,
-                adjust: Adjust = Adjust(), volume: Float = 1, muted: Bool = false, freezeMs: Int64? = nil) {
+                adjust: Adjust = Adjust(), volume: Float = 1, muted: Bool = false, freezeMs: Int64? = nil,
+                reversed: Bool = false) {
         self.id = id
         self.url = url
         self.sourceMs = sourceMs
@@ -175,11 +182,12 @@ public struct OverlayClip: Laned, Equatable, Codable, Identifiable, Sendable {
         self.volume = volume
         self.muted = muted
         self.freezeMs = freezeMs
+        self.reversed = reversed
     }
 
     enum CodingKeys: String, CodingKey {
         case id, url, sourceMs, startMs, endMs, frameRate, width, height, atMs, lane, framing, look, soundDetached
-        case anchorClip, anchorMs, adjust, volume, muted, freezeMs
+        case anchorClip, anchorMs, adjust, volume, muted, freezeMs, reversed
     }
 
     /// Overlays saved before colour settings have no `adjust`; before overlays had sound, no
@@ -206,6 +214,16 @@ public struct OverlayClip: Laned, Equatable, Codable, Identifiable, Sendable {
         self.volume = volume ?? 1
         muted = try c.decodeIfPresent(Bool.self, forKey: .muted) ?? (volume == nil)
         freezeMs = try c.decodeIfPresent(Int64.self, forKey: .freezeMs)
+        reversed = try c.decodeIfPresent(Bool.self, forKey: .reversed) ?? false
+    }
+
+    /// The same stretch played the other way (see `Clip.flipped`).
+    public func flipped() -> OverlayClip {
+        var o = self
+        o.reversed.toggle()
+        o.startMs = sourceMs - endMs
+        o.endMs = sourceMs - startMs
+        return o
     }
 
     /// What its own sound plays at: 0 when muted, detached or a still.
@@ -328,8 +346,10 @@ public enum Pieces {
     /// Which clip of `clips` has `sourceMs` of clip `clip` (from `url`): that clip if it still
     /// has that moment, else the piece of it a split made.
     static func holder(clip: Int64, url: URL, sourceMs: Int64, in clips: [Clip]) -> Int? {
+        let reversed = clips.first { $0.id == clip }?.reversed
         let covers = { (c: Clip) in c.url == url && c.startMs <= sourceMs && sourceMs < c.endMs }
-        return clips.firstIndex(where: { $0.id == clip && covers($0) }) ?? clips.firstIndex(where: covers)
+        return clips.firstIndex(where: { $0.id == clip && covers($0) })
+            ?? clips.firstIndex(where: { covers($0) && (reversed == nil || $0.reversed == reversed) })
     }
 
     /// The main clip under `atMs`, and where in its source: what an overlay anchors to.
@@ -377,6 +397,7 @@ public enum Pieces {
                 n.endMs = c.endMs
                 n.url = c.url
                 n.sourceMs = c.sourceMs
+                n.reversed = c.reversed
             } else if let o = overlays.first(where: { $0.id == owner }) {
                 guard o.soundDetached else { return nil }
                 n.atMs = o.atMs
@@ -384,6 +405,7 @@ public enum Pieces {
                 n.endMs = o.endMs
                 n.url = o.url
                 n.sourceMs = o.sourceMs
+                n.reversed = o.reversed
             } else {
                 return nil
             }
@@ -394,12 +416,14 @@ public enum Pieces {
         for (i, c) in clips.enumerated() where c.soundDetached && !oldIds.contains(c.id) {
             // A new piece of a clip whose sound was detached and linked (what split makes).
             guard !list.contains(where: { $0.from == c.id }),
-                  let parent = oldClips.first(where: { p in p.url == c.url && p.soundDetached && p.startMs <= c.startMs && c.endMs <= p.endMs }),
+                  let parent = oldClips.first(where: { p in
+                      p.url == c.url && p.reversed == c.reversed && p.soundDetached && p.startMs <= c.startMs && c.endMs <= p.endMs
+                  }),
                   let twin = list.first(where: { $0.from == parent.id && $0.linked }) ?? sounds.first(where: { $0.from == parent.id && $0.linked })
             else { continue }
             list.append(Sound(id: id, url: c.url, sourceMs: c.sourceMs, startMs: c.startMs, endMs: c.endMs,
                               atMs: Timeline.startOf(clips, i), lane: twin.lane, volume: twin.volume,
-                              from: c.id, linked: true))
+                              from: c.id, linked: true, reversed: c.reversed))
             id += 1
         }
         return list

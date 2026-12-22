@@ -6,6 +6,7 @@ import CutCore
 /// Terminal modes for checking the app without clicking through it:
 /// - `CUT --export a.mov b.mov …` joins the files and exports them, then quits.
 /// - `CUT --snapshot out.png a.mov …` draws the editor with those clips into a PNG.
+/// `--export --reversed` plays every clip backwards (checks the reversed copies).
 /// Either takes `--demo` to add a tilted, zoomed, louder, warmer first clip with a freeze frame,
 /// a text box, captions, a detached sound and an overlay that plays its own sound.
 enum Headless {
@@ -39,6 +40,18 @@ enum Headless {
         let words = "This little cactus grew from seed in our greenhouse. Look at the stripes!".split(separator: " ")
             .enumerated().map { i, w in Word(String(w), Int64(i) * 350, Int64(i) * 350 + 300) }
         e.captions = Captions.chunk(words, perLine: 1, firstId: 1000)
+        // Captions moved up a little with a pill on the spoken word; the second line has its own
+        // red look that pops.
+        e.captionStyle.effect = SpokenEffect.pill
+        e.captionStyle.y = 0.62
+        e.captionStyle.position = -1
+        if e.captions.count > 1 {
+            var own = e.captionStyle
+            own.color = 0xFFEF_4444
+            own.highlight = 0xFFFF_FFFF
+            own.effect = SpokenEffect.pop
+            e.captions[1].style = own
+        }
         // The first clip's sound on its own lane, fading in; the second clip as a boxed overlay.
         if let first = e.clips.first {
             e.clips[0].soundDetached = true
@@ -83,6 +96,14 @@ enum Headless {
                                            width: Int(source.display.width), height: Int(source.display.height)))
                 }
                 if demo { edit = demoEdit(edit) }
+                if CommandLine.arguments.contains("--reversed") {
+                    for c in edit.clips where !c.isStill {
+                        if sources[Reverser.videoURL(for: c.url)] == nil {
+                            sources[Reverser.videoURL(for: c.url)] = try await Reverser.load(c.url)
+                        }
+                        edit = edit.flippingClip(c.id)
+                    }
+                }
                 // Audio files go on their own lane from the start, fading out at the end.
                 for (n, (url, track)) in sounds.enumerated() {
                     let lengthMs = Int64(try await track.load(.timeRange).duration.seconds * 1000)

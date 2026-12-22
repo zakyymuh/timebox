@@ -380,7 +380,7 @@ struct TimelineView: View {
             }
             let asClip = Clip(id: o.id, url: o.url, sourceMs: o.sourceMs, startMs: o.startMs, endMs: o.endMs,
                               width: o.width, height: o.height, framing: o.framing, volume: o.volume, muted: o.muted,
-                              soundDetached: o.soundDetached, freezeMs: o.freezeMs)
+                              soundDetached: o.soundDetached, freezeMs: o.freezeMs, reversed: o.reversed)
             drawClip(ctx, asClip, r, size: size, selected: selected, tint: Self.overlayColor,
                      rowMuted: editor.mutedLines.contains(o.lane))
         }
@@ -452,7 +452,9 @@ struct TimelineView: View {
         if tx < -tile { tx += ((-tile - tx) / tile).rounded(.down) * tile }
         while tx < min(box.maxX, size.width) {
             // A still shows its one frame all along.
-            let sourceMs = clip.freezeMs ?? (clip.startMs + Int64((tx - box.minX) / k))
+            var sourceMs = clip.freezeMs ?? (clip.startMs + Int64((tx - box.minX) / k))
+            // A reversed clip's times are in its backwards copy; the filmstrip is the original's.
+            if clip.reversed { sourceMs = max(clip.sourceMs - sourceMs, 0) }
             let second = Int(sourceMs / 1000)
             if images.indices.contains(second), let image = images[second] {
                 let cell = CGRect(x: tx, y: box.minY, width: tile, height: box.height)
@@ -473,6 +475,8 @@ struct TimelineView: View {
         var marks: [String] = []
         if showMarks {
             if clip.isStill { marks.append("snowflake") }
+            if editor.reversing.contains(clip.id) { marks.append("hourglass") }
+            if clip.reversed { marks.append("backward.fill") }
             if !clip.framing.isPlain { marks.append("crop") }
             if !clip.adjust.isPlain { marks.append("slider.horizontal.3") }
             if clip.soundDetached { marks.append("waveform.badge.minus") }
@@ -537,6 +541,11 @@ struct TimelineView: View {
             Button("Freeze Frame") { editor.freeze(i, fallbackMs: ms(atX: pointer.x, width: width)) }.disabled(c.isStill)
             Button("Duplicate") { editor.duplicateClip(i) }
             Button("Split at Playhead") { editor.select(i); editor.split() }
+            if !c.isStill { Button(c.reversed ? "Play Forwards" : "Reverse") { editor.toggleReverse(c.id) } }
+            Divider()
+            Button("Cut") { editor.select(i); editor.cutSelection() }
+            Button("Copy") { editor.select(i); editor.copySelection() }
+            Button("Paste") { editor.paste() }.disabled(editor.clipboard == nil)
             if !c.isStill, !c.soundDetached {
                 if editor.canDetach(url: c.url) { Button("Detach Audio") { editor.select(i); editor.detachSound() } }
                 Button(c.muted ? "Unmute" : "Mute") { editor.toggleMute(clip: i) }
@@ -548,6 +557,8 @@ struct TimelineView: View {
             if let o = editor.overlays.first(where: { $0.id == id }) {
                 Button("Move to Main Line") { editor.moveToMain(id) }
                 Button("Duplicate") { editor.duplicateOverlay(id) }
+                if o.freezeMs == nil { Button(o.reversed ? "Play Forwards" : "Reverse") { editor.toggleReverse(id) } }
+                Button("Copy") { editor.selectOverlay(id); editor.copySelection() }
                 if o.soundDetached { Button("Restore Audio") { editor.restoreAudio(id) } }
                 if o.freezeMs == nil, !o.soundDetached {
                     if editor.canDetach(url: o.url) { Button("Detach Audio") { editor.selectOverlay(id); editor.detachSound() } }
@@ -559,6 +570,7 @@ struct TimelineView: View {
         case let .sound(id)?:
             if let s = editor.sounds.first(where: { $0.id == id }) {
                 Button("Duplicate") { editor.duplicateSound(id) }
+                Button("Copy") { editor.selectSound(id); editor.copySelection() }
                 if editor.canReattach(s) { Button("Restore to Clip") { editor.reattach(id) } }
                 Button(s.muted ? "Unmute" : "Mute") { editor.updateSound(id) { $0.muted.toggle() } }
                 Divider()
@@ -566,10 +578,11 @@ struct TimelineView: View {
             }
         case let .text(id)?:
             Button("Duplicate") { editor.duplicateText(id) }
+            Button("Copy") { editor.selectText(id); editor.copySelection() }
             Divider()
             Button("Delete", role: .destructive) { editor.deleteText(id) }
         default:
-            EmptyView()
+            Button("Paste") { editor.paste() }.disabled(editor.clipboard == nil)
         }
     }
 
@@ -601,13 +614,29 @@ struct TimelineView: View {
         guard edgeSpeed != 0, scroller == nil else { return }
         scroller = Task { @MainActor in
             while !Task.isCancelled, edgeSpeed != 0, let v = lastDrag {
-                let step = Int64(editor.panView(byMs: Double(edgeSpeed / k)).rounded())
-                if step == 0 { break }
-                scrolledMs += step
+                let before = editor.edit
+                let step = editor.panView(byMs: Double(edgeSpeed / k))
+                if Int64(step.rounded()) == 0 { break }
+                scrolledMs += Int64(step.rounded())
                 changed(v, width: width)
+                // A trim that has hit its limit (shortest, or the end of its source) stops the
+                // scrolling too, so the timeline doesn't slide on under a handle that can't move.
+                if isTrim, editor.edit == before {
+                    editor.panView(byMs: -step)
+                    scrolledMs -= Int64(step.rounded())
+                    changed(v, width: width)
+                    break
+                }
                 try? await Task.sleep(for: .milliseconds(16))
             }
             scroller = nil
+        }
+    }
+
+    private var isTrim: Bool {
+        switch drag {
+        case .trim, .textTrim, .captionTrim, .overlayTrim, .soundTrim: true
+        default: false
         }
     }
 
@@ -651,9 +680,9 @@ struct TimelineView: View {
                 drag = .text(id: id, startMs: startMs, moved: true)
             }
         case let .textTrim(id, left, start, end):
-            editor.trimText(id, startMs: left ? start + delta : start, endMs: left ? end : end + delta)
+            editor.trimText(id, startMs: left ? start + delta : start, endMs: left ? end : end + delta, right: !left)
         case let .captionTrim(id, left, start, end):
-            editor.trimCaption(id, startMs: left ? start + delta : start, endMs: left ? end : end + delta)
+            editor.trimCaption(id, startMs: left ? start + delta : start, endMs: left ? end : end + delta, right: !left)
         case let .overlay(id, atMs, moved, _, _):
             guard moved || abs(dx) > 4 || abs(v.translation.height) > 6,
                   let o = editor.overlays.first(where: { $0.id == id }) else { return }

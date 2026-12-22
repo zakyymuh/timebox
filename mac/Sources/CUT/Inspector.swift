@@ -118,6 +118,7 @@ private struct ClipPanel: View {
                 SmallButton("Split", "scissors") { editor.split() }
                 SmallButton("Delete", "trash") { editor.delete() }
             }
+            if !clip.isStill { ReverseButton(editor: editor, id: clip.id, reversed: clip.reversed) }
         }
     }
 }
@@ -274,7 +275,10 @@ private struct OverlayPanel: View {
 
         Group {
             Header("Overlay")
-            SmallButton("Delete", "trash") { editor.deleteOverlay(o.id) }
+            HStack {
+                SmallButton("Delete", "trash") { editor.deleteOverlay(o.id) }
+                if o.freezeMs == nil { ReverseButton(editor: editor, id: o.id, reversed: o.reversed) }
+            }
             Text("Drag its bar to move it in time or to another line, or down onto the clips to put it back in the video. It moves with the clip under its start.")
                 .font(.system(size: 11)).foregroundStyle(Palette.muted)
         }
@@ -324,6 +328,26 @@ private struct SoundPanel: View {
         }
         Text("Drag it to move it in time or to another lane; drag its ends to trim it.")
             .font(.system(size: 11)).foregroundStyle(Palette.muted)
+    }
+}
+
+/// Plays the piece backwards (or forwards again); a spinner while its reversed copy is made.
+private struct ReverseButton: View {
+    let editor: Editor
+    let id: Int64
+    let reversed: Bool
+
+    var body: some View {
+        if editor.reversing.contains(id) {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text("Reversing…").font(.system(size: 11)).foregroundStyle(Palette.muted)
+            }
+        } else {
+            SmallButton(reversed ? "Play forwards" : "Reverse", reversed ? "forward.fill" : "backward.fill") {
+                editor.toggleReverse(id)
+            }
+        }
     }
 }
 
@@ -414,26 +438,44 @@ private struct CaptionsPanel: View {
     }
 
     @ViewBuilder private var style: some View {
-        let s = editor.captionStyle
-        Header("Style")
-        FontGrid(font: s.font) { f in var n = s; n.font = f; editor.setCaptionStyle(n) }
-        WeightPicker(font: s.font, weight: s.weight) { w in var n = s; n.weight = w; editor.setCaptionStyle(n) }
-        Toggle("Dark box behind", isOn: Binding(get: { s.box }, set: { b in var n = s; n.box = b; editor.setCaptionStyle(n) }))
-        Text("Text").font(.system(size: 11)).foregroundStyle(Palette.muted)
-        Swatches(color: s.color) { c in var n = s; n.color = c; editor.setCaptionStyle(n) }
-        Toggle("Highlight the spoken word", isOn: Binding(get: { s.highlightOn }, set: { b in var n = s; n.highlightOn = b; editor.setCaptionStyle(n) }))
-        if s.highlightOn {
-            Swatches(color: s.highlight) { c in var n = s; n.highlight = c; editor.setCaptionStyle(n) }
+        let shared = editor.captionStyle
+        let line = editor.selectedCaption.flatMap { id in editor.captions.first { $0.id == id } }
+        let s = line.map { shared.look(for: $0) } ?? shared
+        let set = { (n: CaptionStyle) in editor.setCaptionLook(n) }
+        HStack {
+            Header(line == nil ? "Style · all lines" : "Style · this line")
+            Spacer()
+            if let line {
+                Button("All lines") { editor.selectedCaption = nil }
+                    .font(.system(size: 11)).buttonStyle(.link)
+                    .help("Stop styling just this line")
+                Button("Apply to all") { editor.applyCaptionLookToAll(line.id) }
+                    .font(.system(size: 11)).buttonStyle(.link)
+                    .help("Every line gets this line's style")
+            }
         }
-        Text("Position").font(.system(size: 11)).foregroundStyle(Palette.muted)
-        Picker("", selection: Binding(get: { s.position }, set: { p in var n = s; n.position = p; editor.setCaptionStyle(n) })) {
+        FontGrid(font: s.font) { f in var n = s; n.font = f; set(n) }
+        WeightPicker(font: s.font, weight: s.weight) { w in var n = s; n.weight = w; set(n) }
+        Toggle("Dark box behind", isOn: Binding(get: { s.box }, set: { b in var n = s; n.box = b; set(n) }))
+        Text("Text").font(.system(size: 11)).foregroundStyle(Palette.muted)
+        Swatches(color: s.color) { c in var n = s; n.color = c; set(n) }
+        Toggle("Highlight the spoken word", isOn: Binding(get: { s.highlightOn }, set: { b in var n = s; n.highlightOn = b; set(n) }))
+        if s.highlightOn {
+            Swatches(color: s.highlight) { c in var n = s; n.highlight = c; set(n) }
+            Picker("", selection: Binding(get: { s.effect }, set: { v in var n = s; n.effect = v; set(n) })) {
+                ForEach(SpokenEffect.names.indices, id: \.self) { i in Text(SpokenEffect.names[i]).tag(i) }
+            }
+            .pickerStyle(.segmented).labelsHidden()
+        }
+        Text("Position · drag a caption on the preview to move them all").font(.system(size: 11)).foregroundStyle(Palette.muted)
+        Picker("", selection: Binding(get: { shared.position }, set: { p in editor.presetCaptions(p) })) {
             Text("Top").tag(0)
             Text("Middle").tag(1)
             Text("Bottom").tag(2)
         }
         .pickerStyle(.segmented).labelsHidden()
         Text("Words per line").font(.system(size: 11)).foregroundStyle(Palette.muted)
-        Picker("", selection: Binding(get: { s.perLine }, set: { p in var n = s; n.perLine = p; editor.setCaptionStyle(n) })) {
+        Picker("", selection: Binding(get: { shared.perLine }, set: { p in var n = shared; n.perLine = p; editor.setCaptionStyle(n) })) {
             Text("2–3").tag(0)
             Text("3–5").tag(1)
             Text("6+").tag(2)
@@ -476,6 +518,12 @@ private struct LineRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(clock(caption.startMs)).font(.system(size: 10).monospacedDigit()).foregroundStyle(Palette.muted)
                 .frame(width: 44, alignment: .leading)
+                .overlay(alignment: .trailing) {
+                    // This line has its own style.
+                    if caption.style != nil {
+                        Circle().fill(Palette.accent).frame(width: 6, height: 6).help("Has its own style")
+                    }
+                }
             TextField("", text: $text, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12))
