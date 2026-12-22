@@ -10,6 +10,9 @@ struct Source {
     let natural: CGSize
     let transform: CGAffineTransform
     let frameRate: Float
+    /// The asset `audio` comes from when it isn't `asset` (a reversed copy's sound file): a
+    /// track is only usable while its asset is alive.
+    var soundAsset: AVAsset? = nil
 
     /// The size it shows at, after its rotation metadata.
     var display: CGSize {
@@ -35,6 +38,10 @@ struct CutError: LocalizedError {
 }
 
 func ms(_ value: Int64) -> CMTime { CMTime(value: value, timescale: 1000) }
+
+/// Where a piece's source is kept in the sources: its file, or for a reversed piece the
+/// reversed copy of it.
+func sourceKey(_ url: URL, reversed: Bool) -> URL { reversed ? Reverser.videoURL(for: url) : url }
 
 /// The whole edit as one video: the main clips cut from their sources and laid end to end, each
 /// overlay line on a video track of its own, each audio lane on a pair of audio tracks (the second
@@ -92,7 +99,9 @@ struct Recipe {
         var at = CMTime.zero
         var hasAudio = false
         for clip in edit.clips {
-            guard let source = sources[clip.url] else { throw CutError("\(clip.url.lastPathComponent) isn't loaded") }
+            guard let source = sources[sourceKey(clip.url, reversed: clip.reversed)] else {
+                throw CutError("\(clip.url.lastPathComponent) isn't loaded")
+            }
             let range = CMTimeRange(start: ms(clip.startMs), end: ms(clip.endMs))
             _ = try insertPicture(videoTrack, source, startMs: clip.startMs, endMs: clip.endMs, freezeMs: clip.freezeMs, at: at)
             if let audio = source.audio, !clip.soundDetached, !clip.isStill {
@@ -119,7 +128,7 @@ struct Recipe {
             let main = try track(.audio), boost = try track(.audio)
             var heard = false
             for o in edit.overlays.filter({ $0.lane == line }).sorted(by: { $0.atMs < $1.atMs }) {
-                guard let source = sources[o.url] else { continue }
+                guard let source = sources[sourceKey(o.url, reversed: o.reversed)] else { continue }
                 _ = try insertPicture(t, source, startMs: o.startMs, endMs: o.endMs, freezeMs: o.freezeMs, at: ms(o.atMs))
                 if let audio = source.audio, !o.soundDetached, o.freezeMs == nil {
                     let range = CMTimeRange(start: ms(o.startMs), end: ms(o.endMs))
@@ -141,7 +150,7 @@ struct Recipe {
         for lane in 0..<Lanes.count(edit.sounds) {
             let main = try track(.audio), boost = try track(.audio)
             for s in edit.sounds.filter({ $0.lane == lane }).sorted(by: { $0.atMs < $1.atMs }) {
-                guard let audio = sources[s.url]?.audio ?? sounds[s.url] else { continue }
+                guard let audio = sources[sourceKey(s.url, reversed: s.reversed)]?.audio ?? sounds[s.url] else { continue }
                 let range = CMTimeRange(start: ms(s.startMs), end: ms(s.endMs))
                 try main.insertTimeRange(range, of: audio, at: ms(s.atMs))
                 try boost.insertTimeRange(range, of: audio, at: ms(s.atMs))
@@ -160,7 +169,7 @@ struct Recipe {
         var mains: [PicturePlan.Main] = []
         var at: Int64 = 0
         for clip in edit.clips {
-            if let source = sources[clip.url] {
+            if let source = sources[sourceKey(clip.url, reversed: clip.reversed)] {
                 mains.append(PicturePlan.Main(startMs: at, endMs: at + clip.lengthMs, transform: place(source, clip.framing, into: size),
                                               adjust: clip.adjust))
             }
@@ -168,7 +177,7 @@ struct Recipe {
         }
         var boxes: [PicturePlan.Box] = []
         for o in edit.overlays.sorted(by: { ($0.lane, $0.atMs) < ($1.lane, $1.atMs) }) {
-            guard let source = sources[o.url], tracks.lines.indices.contains(o.lane) else { continue }
+            guard let source = sources[sourceKey(o.url, reversed: o.reversed)], tracks.lines.indices.contains(o.lane) else { continue }
             let rect = o.box(in: size)
             let t = place(source, o.framing, into: rect.size)
                 .concatenating(CGAffineTransform(translationX: rect.minX, y: rect.minY))

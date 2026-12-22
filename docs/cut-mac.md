@@ -133,6 +133,25 @@ Hidden dev modes, handy from Terminal:
 - **Timeline**: 0:00 is pinned 16 pt in from the left (the view never scrolls before it); more room
   around and between rows.
 
+## Batch 8: reverse, clipboard, caption spot and per-line style
+
+- **Trims at the shortest** stop: dragging an end handle left past 0.3 s no longer slides the start
+  back (`right:` on `Timeline.trim`, `Texts.trim`, `Captions.trim`); edge auto-scroll stops when a
+  trim stops changing.
+- **Reverse** (clip/overlay panel, right-click, Video › Reverse): `Reverser` writes a backwards copy
+  (picture .mov a second at a time from the end; sound as AAC .m4a) into
+  ~/Library/Caches/CUT/Reversed, keyed by path+size+date. A reversed piece's times are in that
+  copy (`t` ↔ `sourceMs − t`, `Clip.flipped`); `sourceKey` picks the copy in the sources. Its
+  detached sound is reversed too. `CUT --export --reversed file` exports everything backwards.
+- **⌘X / ⌘C / ⌘V** (Edit menu; text fields keep their own): clip, overlay, sound or text. Paste at
+  the playhead — a clip at the nearest cut, others on their lane or the next free one up; works
+  across drafts; a clip's detached sound comes along linked.
+- **Captions** move together: drag one on the preview (snaps to centre lines and safe zone);
+  `CaptionStyle.x/y`, presets still there. Each line can have its own look (`Caption.style`):
+  with a line selected the style controls change only it ("custom" dot), **Apply to all** copies
+  it everywhere; with none selected changes reach every line. Spoken-word effect: none, **pill**
+  (box in the highlight colour) or **pop** (grows 18%).
+
 ## Layout
 
 - `Sources/CutCore` — clip rules (move, trim, split, locate), ported from `:core`'s cut package;

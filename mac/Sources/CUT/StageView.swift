@@ -12,6 +12,8 @@ struct StageView: View {
     private enum Grab {
         case text(id: Int64, x: Double, y: Double, w: Double, h: Double)
         case box(id: Int64, x: Double, y: Double)
+        /// The caption line on show: dragging it moves every caption.
+        case caption(id: Int64, x: Double, y: Double, w: Double, h: Double)
         case pan(last: CGSize)
         case none
     }
@@ -85,6 +87,19 @@ struct StageView: View {
         return nil
     }
 
+    /// The caption line under `p`, and its size as fractions of the frame.
+    private func captionAt(_ p: CGPoint, _ size: CGSize) -> (id: Int64, w: Double, h: Double)? {
+        let s = size.width / Overlay.frame.width
+        let items = Overlay.items(at: editor.positionMs, texts: [], captions: editor.captions, style: editor.captionStyle)
+        for item in items {
+            let r = CGRect(x: item.rect.minX * s, y: item.rect.minY * s, width: item.rect.width * s, height: item.rect.height * s)
+            if r.insetBy(dx: -6, dy: -6).contains(p), let id = item.captionId {
+                return (id, item.rect.width / Overlay.frame.width, item.rect.height / Overlay.frame.height)
+            }
+        }
+        return nil
+    }
+
     /// Snaps a dragged item (centre `x`,`y`, `w`×`h`, fractions of the frame) to the centre lines and
     /// the safe zone, and shows the guides. A tick on the trackpad whenever it catches a line.
     private func magnet(x: Double, y: Double, w: Double, h: Double, _ size: CGSize) -> (Double, Double) {
@@ -113,6 +128,9 @@ struct StageView: View {
                 editor.pause()
                 if editor.selectedText != hit.box.id { editor.selectText(hit.box.id) }
                 grab = .text(id: hit.box.id, x: hit.box.x, y: hit.box.y, w: hit.w, h: hit.h)
+            } else if let c = captionAt(v.startLocation, size) {
+                editor.pause()
+                grab = .caption(id: c.id, x: editor.captionStyle.x, y: editor.captionStyle.y, w: c.w, h: c.h)
             } else if let o = editor.overlayAt(p) {
                 editor.pause()
                 if editor.selectedOverlay != o.id { editor.selectOverlay(o.id) }
@@ -134,6 +152,10 @@ struct StageView: View {
             let r = o.box(in: CGSize(width: 1, height: 1))
             let (x, y) = magnet(x: x0 + t.width / size.width, y: y0 + t.height / size.height, w: r.width, h: r.height, size)
             editor.updateOverlay(id, key: "drag") { $0.look.x = x; $0.look.y = y }
+        case let .caption(_, x0, y0, w, h):
+            guard abs(t.width) + abs(t.height) > 2 else { return }
+            let (x, y) = magnet(x: x0 + t.width / size.width, y: y0 + t.height / size.height, w: w, h: h, size)
+            editor.moveCaptions(x: x, y: y)
         case let .pan(last):
             guard abs(t.width) + abs(t.height) > 2 else { return }
             editor.pan(dx: t.width - last.width, dy: t.height - last.height, stage: size)
@@ -149,6 +171,10 @@ struct StageView: View {
             switch grab {
             case .text, .box:
                 break
+            case let .caption(id, _, _, _, _):
+                // A click on a caption opens it in the captions panel.
+                editor.openCaptions()
+                editor.selectedCaption = id
             default:
                 if editor.selectedText != nil {
                     editor.selectText(nil)
@@ -178,7 +204,8 @@ private struct OverlayCanvas: View {
             for item in items {
                 let r = CGRect(x: item.rect.minX * s, y: item.rect.minY * s, width: item.rect.width * s, height: item.rect.height * s)
                 ctx.draw(Image(decorative: item.image, scale: 1), in: r)
-                if item.textId != nil, item.textId == editor.selectedText {
+                if (item.textId != nil && item.textId == editor.selectedText)
+                    || (editor.captionsOpen && item.captionId != nil && item.captionId == editor.selectedCaption) {
                     ctx.stroke(Path(roundedRect: r.insetBy(dx: -4, dy: -4), cornerRadius: 4), with: .color(.white),
                                style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
                 }

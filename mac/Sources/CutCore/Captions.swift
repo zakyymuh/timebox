@@ -30,11 +30,14 @@ public struct Caption: Equatable, Codable, Identifiable, Sendable {
     public var words: [Word]
     public var startMs: Int64
     public var endMs: Int64
-    public init(id: Int64, words: [Word], startMs: Int64, endMs: Int64) {
+    /// This line's own look (font, weight, colours, box, spoken-word effect), else the shared one.
+    public var style: CaptionStyle?
+    public init(id: Int64, words: [Word], startMs: Int64, endMs: Int64, style: CaptionStyle? = nil) {
         self.id = id
         self.words = words
         self.startMs = startMs
         self.endMs = endMs
+        self.style = style
     }
 
     public var text: String { words.map(\.text).joined(separator: " ") }
@@ -47,7 +50,17 @@ public struct Caption: Equatable, Codable, Identifiable, Sendable {
     }
 }
 
-/// How every caption looks.
+/// How the spoken word stands out, besides its colour.
+public enum SpokenEffect {
+    public static let none = 0
+    /// A rounded box behind it in the highlight colour.
+    public static let pill = 1
+    /// It grows a little while it's said.
+    public static let pop = 2
+    public static let names = ["None", "Pill", "Pop"]
+}
+
+/// How every caption looks (and, as a line's own `style`, how one line looks).
 public struct CaptionStyle: Equatable, Codable, Sendable {
     /// A `Fonts` number, the same fonts as text boxes.
     public var font: Int
@@ -58,13 +71,19 @@ public struct CaptionStyle: Equatable, Codable, Sendable {
     public var color: UInt32
     public var highlight: UInt32
     public var highlightOn: Bool
-    /// 0 top, 1 middle, 2 bottom (the lower third).
+    /// The last preset picked: 0 top, 1 middle, 2 bottom (the lower third); -1 once dragged.
     public var position: Int
     /// Words per line: 0 is 2–3, 1 is 3–5, 2 is 6+.
     public var perLine: Int
+    /// Where the middle of every caption sits, as fractions of the frame.
+    public var x: Double
+    public var y: Double
+    /// A `SpokenEffect`.
+    public var effect: Int
 
     public init(font: Int = 0, weight: Int = 2, box: Bool = false, color: UInt32 = 0xFFFF_FFFF,
-                highlight: UInt32 = 0xFFFD_E047, highlightOn: Bool = true, position: Int = 2, perLine: Int = 1) {
+                highlight: UInt32 = 0xFFFD_E047, highlightOn: Bool = true, position: Int = 2, perLine: Int = 1,
+                x: Double = 0.5, y: Double? = nil, effect: Int = SpokenEffect.none) {
         self.font = font
         self.weight = weight
         self.box = box
@@ -73,10 +92,69 @@ public struct CaptionStyle: Equatable, Codable, Sendable {
         self.highlightOn = highlightOn
         self.position = position
         self.perLine = perLine
+        self.x = x
+        self.y = y ?? Self.presetY(position)
+        self.effect = effect
     }
 
-    /// Where the middle of a caption sits, as a fraction of the frame height.
-    public var y: Double { position == 0 ? 0.2 : position == 1 ? 0.5 : 0.74 }
+    enum CodingKeys: String, CodingKey {
+        case font, weight, box, color, highlight, highlightOn, position, perLine, x, y, effect
+    }
+
+    /// Older drafts and templates have only the preset `position`.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(font: try c.decode(Int.self, forKey: .font), weight: try c.decode(Int.self, forKey: .weight),
+                  box: try c.decode(Bool.self, forKey: .box), color: try c.decode(UInt32.self, forKey: .color),
+                  highlight: try c.decode(UInt32.self, forKey: .highlight), highlightOn: try c.decode(Bool.self, forKey: .highlightOn),
+                  position: try c.decode(Int.self, forKey: .position), perLine: try c.decode(Int.self, forKey: .perLine),
+                  x: try c.decodeIfPresent(Double.self, forKey: .x) ?? 0.5, y: try c.decodeIfPresent(Double.self, forKey: .y),
+                  effect: try c.decodeIfPresent(Int.self, forKey: .effect) ?? SpokenEffect.none)
+    }
+
+    public static func presetY(_ position: Int) -> Double { position == 0 ? 0.2 : position == 1 ? 0.5 : 0.74 }
+
+    /// Top, middle or bottom, centred.
+    public mutating func preset(_ position: Int) {
+        self.position = position
+        x = 0.5
+        y = Self.presetY(position)
+    }
+
+    /// The look of `caption`: its own line style (if any) on this shared one. Where it sits and
+    /// how many words go on a line always come from here.
+    public func look(for caption: Caption) -> CaptionStyle {
+        guard let own = caption.style else { return self }
+        var s = self
+        s.font = own.font
+        s.weight = own.weight
+        s.box = own.box
+        s.color = own.color
+        s.highlight = own.highlight
+        s.highlightOn = own.highlightOn
+        s.effect = own.effect
+        return s
+    }
+
+    /// This (a line's own look) with whatever changed from `old` to `new` in the shared look
+    /// changed the same way: a change made to all lines reaches lines with their own look too.
+    public func carrying(from old: CaptionStyle, to new: CaptionStyle) -> CaptionStyle {
+        var s = self
+        if old.font != new.font { s.font = new.font }
+        if old.weight != new.weight { s.weight = new.weight }
+        if old.box != new.box { s.box = new.box }
+        if old.color != new.color { s.color = new.color }
+        if old.highlight != new.highlight { s.highlight = new.highlight }
+        if old.highlightOn != new.highlightOn { s.highlightOn = new.highlightOn }
+        if old.effect != new.effect { s.effect = new.effect }
+        return s
+    }
+
+    /// Whether `other` looks the same (ignoring where it sits and words per line).
+    public func sameLook(_ other: CaptionStyle) -> Bool {
+        font == other.font && weight == other.weight && box == other.box && color == other.color
+            && highlight == other.highlight && highlightOn == other.highlightOn && effect == other.effect
+    }
 
     /// Font size as a fraction of the frame height.
     public var size: Double { font == Fonts.bebas || font == Fonts.oswald ? 0.05 : 0.04 }
@@ -158,7 +236,7 @@ public enum Captions {
             var first = c
             first.words = Array(c.words.prefix(at))
             first.endMs = cut
-            return [first, Caption(id: newId, words: Array(c.words.dropFirst(at)), startMs: cut, endMs: c.endMs)]
+            return [first, Caption(id: newId, words: Array(c.words.dropFirst(at)), startMs: cut, endMs: c.endMs, style: c.style)]
         }
     }
 
@@ -174,11 +252,14 @@ public enum Captions {
     }
 
     /// New start and end for line `id`, kept between its neighbours and at least `minMs` long.
-    public static func trim(_ captions: [Caption], id: Int64, startMs: Int64, endMs: Int64, totalMs: Int64) -> [Caption] {
+    /// With `right` (its end handle dragged) the start stays put at the shortest.
+    public static func trim(_ captions: [Caption], id: Int64, startMs: Int64, endMs: Int64, totalMs: Int64,
+                            right: Bool = false) -> [Caption] {
         guard let i = captions.firstIndex(where: { $0.id == id }) else { return captions }
         let lo = i > 0 ? captions[i - 1].endMs : 0
         let hi = i + 1 < captions.count ? captions[i + 1].startMs : totalMs
-        let end = min(max(endMs, min(lo + minMs, hi)), hi)
+        let floor = right ? min(max(startMs, lo) + minMs, hi) : min(lo + minMs, hi)
+        let end = min(max(endMs, floor), hi)
         let start = min(max(startMs, lo), max(lo, end - minMs))
         var list = captions
         list[i].startMs = start
@@ -210,7 +291,9 @@ extension Captions {
         func place(_ ms: Int64) -> Int64? {
             guard ms >= 0, ms < Timeline.totalMs(old), let spot = Timeline.locate(old, ms) else { return nil }
             let was = old[spot.index]
-            let covers = { (c: Clip) in c.url == was.url && c.startMs <= spot.sourceMs && spot.sourceMs < c.endMs }
+            let covers = { (c: Clip) in
+                c.url == was.url && c.reversed == was.reversed && c.startMs <= spot.sourceMs && spot.sourceMs < c.endMs
+            }
             // The same clip if it's still there; else the piece of it a split made.
             guard let j = new.firstIndex(where: { $0.id == was.id && covers($0) }) ?? new.firstIndex(where: covers)
             else { return nil }
@@ -223,7 +306,7 @@ extension Captions {
             }
             guard let first = words.first else { return nil }
             let start = min(place(c.startMs) ?? first.startMs, first.startMs)
-            return Caption(id: c.id, words: words, startMs: start, endMs: start + max(minMs, c.endMs - c.startMs))
+            return Caption(id: c.id, words: words, startMs: start, endMs: start + max(minMs, c.endMs - c.startMs), style: c.style)
         }
         lines.sort { $0.startMs < $1.startMs }
         for i in lines.indices.dropLast() where lines[i].endMs > lines[i + 1].startMs {

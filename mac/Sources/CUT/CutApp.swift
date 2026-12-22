@@ -33,6 +33,23 @@ struct CutApp: App {
                     .keyboardShortcut("e")
                     .disabled(!editor.canExport)
             }
+            // In a text field these act on the text; otherwise on the selected timeline piece.
+            CommandGroup(replacing: .pasteboard) {
+                Button("Cut") {
+                    if let field = NSApp.keyWindow?.firstResponder as? NSText { field.cut(nil) } else { editor.cutSelection() }
+                }
+                .keyboardShortcut("x")
+                Button("Copy") {
+                    if let field = NSApp.keyWindow?.firstResponder as? NSText { field.copy(nil) } else { editor.copySelection() }
+                }
+                .keyboardShortcut("c")
+                Button("Paste") {
+                    if let field = NSApp.keyWindow?.firstResponder as? NSText { field.paste(nil) } else { editor.paste() }
+                }
+                .keyboardShortcut("v")
+                Button("Select All") { (NSApp.keyWindow?.firstResponder as? NSText)?.selectAll(nil) }
+                    .keyboardShortcut("a")
+            }
             CommandGroup(replacing: .undoRedo) {
                 Button("Undo") {
                     // A focused text field undoes its own typing.
@@ -51,6 +68,8 @@ struct CutApp: App {
                 Button("Add Text   (T)") { editor.addText() }
                 Button("Captions…") { editor.openCaptions() }
                 Button("Detach Audio") { editor.detachSound() }
+                    .disabled(editor.selectedClip == nil && editor.selectedOverlayClip == nil)
+                Button("Reverse") { editor.toggleReverseSelected() }
                     .disabled(editor.selectedClip == nil && editor.selectedOverlayClip == nil)
                 Button("Restore Audio") { editor.restoreSelectedAudio() }
                     .disabled(!(editor.selectedClip?.soundDetached ?? editor.selectedOverlayClip?.soundDetached ?? false))

@@ -89,10 +89,13 @@ public enum Texts {
     public static func remove(_ texts: [TextBox], id: Int64) -> [TextBox] { texts.filter { $0.id != id } }
 
     /// New start and end for box `id`, kept inside the video and at least `minMs` long.
-    public static func trim(_ texts: [TextBox], id: Int64, startMs: Int64, endMs: Int64, totalMs: Int64) -> [TextBox] {
+    public static func trim(_ texts: [TextBox], id: Int64, startMs: Int64, endMs: Int64, totalMs: Int64,
+                            right: Bool = false) -> [TextBox] {
         texts.map { t in
             guard t.id == id else { return t }
-            let end = min(max(endMs, min(minMs, totalMs)), totalMs)
+            // With its end handle dragged, the start stays put at the shortest.
+            let floor = right ? max(startMs, 0) + minMs : minMs
+            let end = min(max(endMs, min(floor, totalMs)), totalMs)
             let start = min(max(startMs, 0), max(0, end - minMs))
             var next = t
             next.startMs = start

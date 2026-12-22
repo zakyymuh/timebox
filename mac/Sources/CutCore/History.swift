@@ -126,6 +126,30 @@ public struct EditState: Equatable, Codable, Sendable {
         return e.settled(first: adding.first?.id)
     }
 
+    /// Clip `id` played the other way. It keeps its place and length; overlays anchored to it stay
+    /// where they are, and its linked sound flips with it.
+    public func flippingClip(_ id: Int64) -> EditState {
+        guard let i = clips.firstIndex(where: { $0.id == id }), !clips[i].isStill else { return self }
+        var e = self
+        let old = clips[i], new = old.flipped()
+        e.clips[i] = new
+        e.overlays = e.overlays.map { o in
+            guard o.anchorClip == id else { return o }
+            var n = o
+            n.anchorMs = new.startMs + (o.anchorMs - old.startMs)
+            return n
+        }
+        return e.settled()
+    }
+
+    /// Overlay `id` played the other way (its linked sound flips with it).
+    public func flippingOverlay(_ id: Int64) -> EditState {
+        guard let i = overlays.firstIndex(where: { $0.id == id }), overlays[i].freezeMs == nil else { return self }
+        var e = self
+        e.overlays[i] = e.overlays[i].flipped()
+        return e.settled()
+    }
+
     /// Linked sounds match their owners, nothing runs past the end, fades fit, lanes don't
     /// overlap and empty lanes close up. `first` keeps its lane when two pieces collide.
     public func settled(first: Int64? = nil) -> EditState {
