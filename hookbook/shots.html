@@ -1011,14 +1011,19 @@ mug.position.set(0.33, 0, 0.2); scene.add(mug);
 // Watering can.
 const can = new THREE.Group();
 const canMat = clay('#7f9c94');
-mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.1, 14), canMat, can).position.y = 0.05;
-const spout = mesh(new THREE.CylinderGeometry(0.004, 0.007, 1, 6), canMat, can);
-const SPOUT_A = V3(-0.04, 0.04, 0), SPOUT_TIP = V3(-0.17, 0.13, 0);
+// Pivot at the body's centre so it tilts in the air instead of rolling into the table.
+mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.09, 14), canMat, can);
+mesh(new THREE.CylinderGeometry(0.03, 0.045, 0.012, 14), canMat, can).position.y = 0.05;
+const spout = mesh(new THREE.CylinderGeometry(0.004, 0.008, 1, 6), canMat, can);
+const SPOUT_A = V3(-0.035, -0.02, 0), SPOUT_TIP = V3(-0.15, 0.07, 0);
 spout.scale.y = span(spout, SPOUT_A, SPOUT_TIP);
-mesh(new THREE.TorusGeometry(0.035, 0.007, 6, 12, Math.PI), canMat, can).position.set(0.035, 0.1, 0);
+mesh(new THREE.CylinderGeometry(0.011, 0.007, 0.012, 8), canMat, can).position.copy(SPOUT_TIP);   // the rose
+mesh(new THREE.TorusGeometry(0.032, 0.007, 6, 12, Math.PI), canMat, can).position.set(0.03, 0.05, 0);
 scene.add(can);
-const water = new THREE.Mesh(new THREE.CylinderGeometry(0.0025, 0.004, 1, 6), new THREE.MeshStandardMaterial({ color: '#cfe6f2', transparent: true, opacity: 0.7, roughness: 0.1 }));
+const waterMat = new THREE.MeshStandardMaterial({ color: '#d6ecf7', transparent: true, opacity: 0.75, roughness: 0.05, depthWrite: false });
+const water = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0045, 1, 6), waterMat);
 scene.add(water);
+const drops = [0, 1, 2, 3, 4, 5, 6].map(() => { const d = new THREE.Mesh(new THREE.SphereGeometry(0.0022, 6, 4), waterMat); scene.add(d); return d; });
 
 // Hands: low-poly palm, fingers and a sleeve. Built as a right hand: fingers toward -z, arm toward +z.
 const skin = clay('#cf9a77', { side: THREE.DoubleSide }), sleeve = clay('#55644f', { side: THREE.DoubleSide });
@@ -1076,7 +1081,7 @@ const HERO_C = V3(0, 0.09, 0);
 function resetScene(T) {
   row.forEach((p, i) => { p.visible = true; p.position.set(ROW[i][0], 0, ROW[i][1]); p.rotation.set(0, 0, 0); });
   sad.visible = false; sad.position.set(0, 0, 0);
-  can.visible = water.visible = false;
+  can.visible = water.visible = false; drops.forEach(d => d.visible = false);
   handR.visible = handL.visible = false; handR.userData.curl(0.3); handL.userData.curl(0.3);
   fig.visible = false; fig.rotation.set(0, 0, 0); head.rotation.set(0, 0, 0);
   mug.visible = true;
@@ -1097,17 +1102,25 @@ const POSE = {
     return { target: V3(0, 0.072, 0.01), dir: V3(0.25, 0.42, 1), frameH: 0.095 };
   },
 
-  pour: t => {
+  pour: (t, T) => {
+    // The can comes in from the right, held up behind the plant, tips its spout over the soil and pours.
     can.visible = true;
-    const inT = ease(Math.min(1, t / 0.2)), outT = ease(Math.max(0, (t - 0.85) / 0.15));
-    can.position.set(lerp(0.36, 0.15, inT) + outT * 0.2, 0.11, 0.01);
-    const tilt = Math.min(ease(Math.max(0, (t - 0.15) / 0.15)), 1 - outT) * 0.75;
+    const inT = ease(Math.min(1, t / 0.15)), outT = ease(Math.max(0, (t - 0.85) / 0.15));
+    const tilt = 0.62 * Math.min(ease(Math.min(1, Math.max(0, (t - 0.12) / 0.16))), 1 - outT);
+    can.position.set(0.135 + (1 - inT) * 0.16 + outT * 0.16, 0.205 + (1 - inT) * 0.03, -0.055);
     can.rotation.set(0, 0, tilt);
     can.updateMatrixWorld(true);
     const tip = SPOUT_TIP.clone().applyMatrix4(can.matrixWorld);
-    if (tilt > 0.45) { water.visible = true; water.scale.y = span(water, tip, V3(0.005, 0.066, 0)); }
-    const rack = ease(Math.min(1, Math.max(0, (t - 0.35) / 0.25)));
-    return { target: V3(0.05, 0.11, 0), dir: V3(0.12, 0.22, 1), frameH: 0.27, focus: tip.lerp(HERO_C, rack) };
+    const soil = V3(tip.x + 0.004, 0.066, tip.z * 0.4);
+    if (tilt > 0.42) {
+      water.visible = true; water.scale.y = span(water, tip, soil);
+      drops.forEach((d, i) => {   // droplets running down the stream
+        const k = (T * 2.2 + i / drops.length) % 1;
+        d.visible = true; d.position.copy(tip).lerp(soil, k).add(V3(Math.sin(i * 7.1) * 0.004, 0, Math.cos(i * 3.3) * 0.004));
+      });
+    }
+    const rack = ease(Math.min(1, Math.max(0, (t - 0.32) / 0.22)));
+    return { target: V3(0.045, 0.125, -0.01), dir: V3(0.04, 0.2, 1), frameH: 0.32, focus: tip.clone().lerp(HERO_C, rack) };
   },
 
   ots: (t, T) => ({
