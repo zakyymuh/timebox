@@ -130,21 +130,63 @@
   .overlay .player { width: min(360px, 100%, calc((100vh - 120px) * 9 / 16)); }
   .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 999px; z-index: 40; font-size: 15px; }
   .fail { padding: 24px; background: var(--warn-soft); color: var(--warn); border-radius: 14px; }
+  /* My videos: a profile grid of your own videos */
+  .vgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .vtile { position: relative; display: block; border-radius: 12px; overflow: hidden; background: var(--frame); color: #fff; text-decoration: none; }
+  .vtile canvas { display: block; width: 100%; aspect-ratio: 9 / 16; }
+  .vtile .vt { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 10px 8px; background: linear-gradient(transparent, rgba(0,0,0,.75)); }
+  .vtile b { display: block; font-size: 14px; line-height: 1.25; }
+  .vtile small { font-size: 12px; opacity: .85; }
+  .vtile .dur { position: absolute; top: 8px; right: 8px; font-size: 12px; background: rgba(0,0,0,.5); padding: 1px 7px; border-radius: 999px; }
+  .vnew { display: grid; place-items: center; text-align: center; aspect-ratio: 9 / 16; border: 2px dashed var(--line); border-radius: 12px; color: var(--muted); text-decoration: none; padding: 12px; font-weight: 600; }
+  .vnew:hover { border-color: var(--accent); color: var(--accent); }
+  nav.row a { text-decoration: none; font-weight: 600; min-height: 36px; display: inline-flex; align-items: center; padding: 0 6px; }
+  nav.row a.on { color: var(--ink); text-decoration: underline; text-underline-offset: 6px; }
+
+  /* Watch one video, TikTok style, with the shot list that makes it */
+  .watch { display: flex; justify-content: center; gap: 18px; height: calc(100dvh - var(--hh, 60px) - 24px); min-height: 480px; position: relative; }
+  .wvid { position: relative; height: 100%; aspect-ratio: 9 / 16; max-width: 100%; }
+  .wvid .player { width: 100%; height: 100%; max-width: none; aspect-ratio: auto; border-radius: 14px; }
+  .wvid .cap-say { bottom: 24%; }
+  .winfo { position: absolute; left: 12px; right: 70px; bottom: 24px; color: #fff; text-shadow: 0 1px 3px #000; pointer-events: none; }
+  .winfo b { display: block; font-size: 16px; line-height: 1.3; }
+  .winfo small { font-size: 13px; opacity: .9; }
+  .rail { position: absolute; right: 6px; bottom: 24px; display: flex; flex-direction: column; gap: 12px; z-index: 2; }
+  .rail button, .rail a { width: 56px; display: flex; flex-direction: column; align-items: center; gap: 3px; background: none; border: 0; padding: 0; color: #fff; font-size: 12px; font-weight: 600; text-decoration: none; text-shadow: 0 1px 3px #000; }
+  .rail .ic { width: 46px; height: 46px; border-radius: 50%; background: rgba(0,0,0,.45); display: grid; place-items: center; font-size: 19px; }
+  .paused { position: absolute; inset: 0; display: grid; place-items: center; font-size: 56px; color: rgba(255,255,255,.85); pointer-events: none; }
+  .slist { width: 360px; height: 100%; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  .slist header { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .slist header b { font-size: 16px; }
+  .slist .rows { overflow-y: auto; flex: 1; padding: 6px; }
+  .srow { position: relative; display: grid; grid-template-columns: 2.2em minmax(0, 1fr); gap: 0 8px; width: 100%; text-align: left; background: none; border: 0; border-radius: 10px; padding: 9px 8px; overflow: hidden; }
+  .srow:hover { background: var(--bg); }
+  .srow.now { background: var(--accent-soft); }
+  .srow .n { font-weight: 800; color: var(--muted); font-size: 18px; line-height: 1.2; }
+  .srow.now .n { color: var(--accent); }
+  .srow b { display: block; font-size: 15px; line-height: 1.3; }
+  .srow small { display: block; color: var(--muted); font-size: 13px; line-height: 1.35; }
+  .srow .bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: var(--accent); }
+  .slist .howto { border: 0; border-top: 1px solid var(--line); border-radius: 0; max-height: 40%; overflow-y: auto; font-size: 14px; }
+  .slist .howto dl { font-size: 14px; grid-template-columns: 6.5em minmax(0, 1fr); }
+  .slist .howto h4 { margin: 0 0 8px; font-size: 14px; }
+  .closel { display: none; }
+  @media (min-width: 821px) { .rail .shots-btn { display: none; } }
+  @media (max-width: 820px) {
+    main.wmode { padding: 0; }
+    .watch { height: calc(100dvh - var(--hh, 60px)); min-height: 0; }
+    .wvid .player { border-radius: 0; }
+    .slist { position: absolute; left: 0; right: 0; bottom: 0; width: auto; height: 62%; z-index: 5; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 30px rgba(0,0,0,.4); }
+    .watch:not(.open) .slist { display: none; }
+    .closel { display: inline-flex; }
+  }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <header class="top"><div class="top-in">
   <a class="brand" href="#">Hook<span>book</span> Shots</a>
-  <a href="index.html" class="muted">Hookbook</a>
-  <span class="sp"></span>
-  <label for="plant">Plant in preview
-    <select id="plant">
-      <option value="gymno">Gymnocalycium</option>
-      <option value="astro">Astrophytum</option>
-      <option value="greenovia">Greenovia</option>
-    </select>
-  </label>
+  <nav class="row"><a href="#" id="nav-shots">Shots</a><a href="#videos" id="nav-videos">My videos</a><a href="index.html" class="muted">Hookbook</a></nav>
 </div></header>
 <main id="app"><p class="lede">Loading the 3D shots…</p></main>
 <script>/* three.js r149, MIT License, https://threejs.org */
@@ -987,11 +1029,6 @@ let adapts = Object.assign(store.get('adapts', {}), hot?.data?.adapts || {});
 const saveAdapts = () => { store.set('adapts', adapts); };
 hot?.snapshot?.(() => ({ adapts }));
 
-// Plant picker in the header.
-const plantSel = document.getElementById('plant');
-plantSel.value = store.get('plant', 'gymno');
-if (glOK) setHeroType(plantSel.value);
-plantSel.addEventListener('change', () => { store.set('plant', plantSel.value); setHeroType(plantSel.value); minis.forEach(m => m.drawn = false); });
 
 function toast(msg) {
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t);
@@ -1002,16 +1039,16 @@ function toast(msg) {
 // minis: small looping previews (gallery and adapt cards). player: the big one.
 let minis = [], player = null;
 const seen = new IntersectionObserver(es => es.forEach(e => { const m = minis.find(x => x.canvas === e.target); if (m) m.visible = e.isIntersecting; }));
-function addMini(canvas, beatFn, phase) {
+function addMini(canvas, beatFn, phase, beatsFn) {
   canvas.width = 144; canvas.height = 256;
-  const m = { canvas, ctx: canvas.getContext('2d'), beatFn, phase, visible: false, drawn: false };
+  const m = { canvas, ctx: canvas.getContext('2d'), beatFn, beatsFn, phase, visible: false, drawn: false };
   minis.push(m); seen.observe(canvas);
 }
 
 function makePlayer(el, beats, opts) {
   const p = {
     el, beats, loop: !!opts.loop, captions: !!opts.captions, playing: !reduced || !!opts.autoplay, elapsed: 0,
-    canvas: el.querySelector('canvas'), onBeat: opts.onBeat || null, beatIx: -1,
+    canvas: el.querySelector('canvas'), onBeat: opts.onBeat || null, onTick: opts.onTick || null, beatIx: -1,
   };
   p.canvas.width = MAXW; p.canvas.height = MAXH; p.ctx = p.canvas.getContext('2d');
   p.total = () => p.beats.reduce((a, b) => a + (+b.secs || 1), 0);
@@ -1033,6 +1070,7 @@ function makePlayer(el, beats, opts) {
     }
     const strip = el.querySelectorAll('.strip i b');
     strip.forEach((s, k) => s.style.width = (k < i ? 100 : k > i ? 0 : t * 100) + '%');
+    p.onTick?.(i, t);
   };
   return p;
 }
@@ -1060,8 +1098,16 @@ function frame(now) {
   for (let k = 0; k < n; k++) {
     const m = vis[rr++ % vis.length];
     if (reduced && m.drawn) continue;
-    const b = m.beatFn(), dur = 4, T = now / 1000 + m.phase;
-    renderBeat(m.ctx, 144, 256, b, reduced ? 0.6 : (T % dur) / dur, T);
+    const T = now / 1000 + m.phase;
+    if (m.beatsFn) {   // a whole video: walk its beats
+      const bs = m.beatsFn(), tot = bs.reduce((a, b) => a + (+b.secs || 1), 0);
+      let e = reduced ? 0.5 : T % tot, i = 0;
+      while (i < bs.length - 1 && e >= (+bs[i].secs || 1)) { e -= +bs[i].secs || 1; i++; }
+      renderBeat(m.ctx, 144, 256, bs[i], Math.min(1, e / (+bs[i].secs || 1)), T);
+    } else {
+      const b = m.beatFn(), dur = 4;
+      renderBeat(m.ctx, 144, 256, b, reduced ? 0.6 : (T % dur) / dur, T);
+    }
     m.drawn = true;
   }
 }
@@ -1151,7 +1197,7 @@ function viewClip(id) {
   player.playing = true; player.draw(); bindPlayer();
   app.querySelectorAll('.beat').forEach(el => el.addEventListener('click', () => { player.seek(+el.dataset.i); updatePlayBtn(); }));
   document.getElementById('adapt').addEventListener('click', () => {
-    if (!adapts[id]) { adapts[id] = { beats: c.beats.map(b => ({ label: b.label, shot: b.shot, secs: b.secs, say: asBlank(b.say), screen: asBlank(b.screen), lens: SHOT[b.shot].lens, N: defaultN(SHOT[b.shot].lens), eg: asExample(b.say) || asExample(b.screen) })) }; saveAdapts(); }
+    if (!adapts[id]) { adapts[id] = { title: 'My take: ' + c.title, made: Date.now(), beats: c.beats.map(b => ({ label: b.label, shot: b.shot, secs: b.secs, say: asBlank(b.say), screen: asBlank(b.screen), lens: SHOT[b.shot].lens, N: defaultN(SHOT[b.shot].lens), eg: asExample(b.say) || asExample(b.screen) })) }; saveAdapts(); }
     location.hash = 'adapt-' + id;
   });
 }
@@ -1161,8 +1207,9 @@ function viewAdapt(id) {
   if (!c || !a) return id && CLIP[id] ? (location.hash = 'clip-' + id) : viewGallery();
   app.innerHTML = `<a class="back" href="#clip-${id}">← ${esc(c.title)}</a>
     <h1>Your script</h1>
+    <label for="vtitle" class="muted" style="display:grid;gap:2px;max-width:520px;margin-bottom:8px">Video title<input class="text" id="vtitle" value="${esc(a.title || 'My take: ' + c.title)}"></label>
     <p class="lede">Adapted from “${esc(c.title)}” by ${esc(ACCOUNTS[c.acc])}. Fill the <mark>[blanks]</mark>, change any shot or lens, then play it back.</p>
-    <div class="row" style="margin-bottom:14px"><button class="btn pri" id="playall">▶ Play</button><button class="btn" id="copy">Copy script</button>
+    <div class="row" style="margin-bottom:14px"><a class="btn pri" id="watchit" href="#video-${id}" style="display:inline-flex;align-items:center;text-decoration:none">▶ Watch my video</a><button class="btn" id="playall">Quick play</button><button class="btn" id="copy">Copy script</button>
       <button class="btn" id="reset">Start over from the clip</button><span class="muted" id="total"></span></div>
     <div class="beats" id="acards"></div>
     <div class="row" style="margin-top:12px"><button class="btn" id="addbeat">+ Add beat</button></div>`;
@@ -1204,6 +1251,7 @@ function viewAdapt(id) {
     total();
   };
   draw();
+  document.getElementById('vtitle').addEventListener('input', e => { a.title = e.target.value; saveAdapts(); });
   document.getElementById('addbeat').addEventListener('click', () => { a.beats.push({ label: 'Beat ' + (a.beats.length + 1), shot: 'push', secs: 4, say: '', screen: '', lens: 't10', N: 8 }); saveAdapts(); draw(); });
   document.getElementById('reset').addEventListener('click', () => { delete adapts[id]; saveAdapts(); location.hash = 'clip-' + id; });
   document.getElementById('copy').addEventListener('click', async () => {
@@ -1214,8 +1262,69 @@ function viewAdapt(id) {
   document.getElementById('playall').addEventListener('click', () => openOverlay(a.beats));
 }
 
+const fmtT = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+const videoIds = () => Object.keys(adapts).filter(k => CLIP[k]).sort((x, y) => (adapts[y].made || 0) - (adapts[x].made || 0));
+const vTitle = id => adapts[id].title || 'My take: ' + CLIP[id].title;
+const vSecs = id => adapts[id].beats.reduce((s, b) => s + (+b.secs || 1), 0);
+
+function viewVideos() {
+  const ids = videoIds();
+  const top = [...CLIPS].sort((a, b) => b.views - a.views).slice(0, 4);
+  app.innerHTML = `<h1>My videos</h1>
+    <p class="lede">Every script you adapt becomes a video made from its shots. Tap one to watch it with the shot list that makes it.</p>
+    <div class="vgrid">${ids.map(id => `<a class="vtile" href="#video-${id}"><canvas></canvas><span class="dur">${fmtT(vSecs(id))}</span>
+        <div class="vt"><b>${esc(vTitle(id))}</b><small>${adapts[id].beats.length} shots</small></div></a>`).join('')}
+      <a class="vnew" href="#">+ New video<br><small style="font-weight:400">Pick a shot, open a viral clip, Adapt</small></a></div>
+    ${ids.length ? '' : `<h2>Start from one of these</h2><div class="clips">${top.map(c => clipCard(c)).join('')}</div>`}`;
+  app.querySelectorAll('.vtile canvas').forEach((cv, i) => { const id = ids[i]; addMini(cv, null, i * 1.7, () => adapts[id]?.beats || []); });
+}
+
+function viewVideo(id) {
+  const c = CLIP[id], a = adapts[id];
+  if (!c || !a) { location.hash = 'videos'; return; }
+  const ids = videoIds(), k = ids.indexOf(id), prev = ids[k - 1], next = ids[k + 1];
+  const beats = a.beats.map(b => ({ ...b }));
+  let acc = 0;
+  const starts = beats.map(b => { const s = acc; acc += +b.secs || 1; return s; });
+  app.classList.add('wmode');
+  app.innerHTML = `<div class="watch" id="watch">
+    <div class="wvid">${playerHTML(beats, true)}<div class="paused" hidden>❚❚</div>
+      <div class="winfo"><b>${esc(vTitle(id))}</b><small>${beats.length} shots · ${fmtT(acc)} · from “${esc(c.title)}”</small></div>
+      <div class="rail">
+        <button class="shots-btn" id="openl"><span class="ic">☰</span>Shots</button>
+        <a href="#adapt-${id}"><span class="ic">✎</span>Edit</a>
+        <button id="copyv"><span class="ic">⧉</span>Copy</button>
+        ${prev ? `<a href="#video-${prev}"><span class="ic">▲</span>Prev</a>` : ''}
+        ${next ? `<a href="#video-${next}"><span class="ic">▼</span>Next</a>` : ''}
+        <a href="#videos"><span class="ic">✕</span>Close</a>
+      </div></div>
+    <aside class="slist"><header><b>Shot list · ${beats.length} shots</b><button class="btn small closel" id="closel">Close</button></header>
+      <div class="rows">${beats.map((b, i) => `<button class="srow" data-i="${i}"><span class="n">${i + 1}</span>
+        <span><b>${esc(SHOT[b.shot].name)}</b><small>${fmtT(starts[i])}–${fmtT(starts[i] + (+b.secs || 1))} · ${esc(b.label)} · ${esc(LENSES[b.lens].name)}, f/${b.N}</small>
+        ${b.say ? `<small>Say: ${markBlanks(b.say)}</small>` : ''}${b.screen ? `<small>On screen: ${markBlanks(b.screen)}</small>` : ''}</span><i class="bar"></i></button>`).join('')}</div>
+      <div class="howto" id="whow"></div></aside></div>`;
+  const rows = [...app.querySelectorAll('.srow')], how = document.getElementById('whow');
+  const showHow = i => { const b = beats[i]; how.innerHTML = `<h4>How to shoot shot ${i + 1}: ${esc(SHOT[b.shot].name)}</h4>` + howToHTML(b.shot, b.lens, b.N); };
+  player = makePlayer(app.querySelector('.player'), beats, {
+    captions: true, loop: true, autoplay: true,
+    onBeat: i => { rows.forEach((r, j) => { r.classList.toggle('now', j === i); if (j !== i) r.querySelector('.bar').style.width = '0'; }); rows[i].scrollIntoView({ block: 'nearest' }); showHow(i); },
+    onTick: (i, t) => { rows[i].querySelector('.bar').style.width = t * 100 + '%'; },
+  });
+  player.playing = true; player.draw();
+  const paused = app.querySelector('.paused');
+  app.querySelector('.player').addEventListener('click', () => { player.playing = !player.playing; paused.hidden = player.playing; });
+  rows.forEach(r => r.addEventListener('click', () => { player.seek(+r.dataset.i); paused.hidden = true; }));
+  const w = document.getElementById('watch');
+  document.getElementById('openl').addEventListener('click', () => w.classList.add('open'));
+  document.getElementById('closel').addEventListener('click', () => w.classList.remove('open'));
+  document.getElementById('copyv').addEventListener('click', async () => {
+    const txt = scriptText(c, a);
+    try { await navigator.clipboard.writeText(txt); toast('Script and shot list copied'); } catch (e) { showCopyBox(txt); }
+  });
+}
+
 function scriptText(c, a) {
-  const lines = [`Script adapted from "${c.title}" (${ACCOUNTS[c.acc]})`, `Total ${a.beats.reduce((s, b) => s + (+b.secs || 0), 0)} s`, ''];
+  const lines = [a.title || `My take: ${c.title}`, `Adapted from "${c.title}" (${ACCOUNTS[c.acc]})`, `Total ${a.beats.reduce((s, b) => s + (+b.secs || 0), 0)} s`, ''];
   a.beats.forEach((b, i) => {
     const o = optics(b.lens, frameAt(b.shot, 0.5), b.N);
     lines.push(`${i + 1}. ${b.label} · ${b.secs} s · ${SHOT[b.shot].name} · ${LENSES[b.lens].name}, f/${b.N}, lens front ~${fmtLen(o.work)} from the ${SHOT[b.shot].subject}`);
@@ -1247,13 +1356,19 @@ function openOverlay(beats) {
 // ---- Router ----
 function route() {
   minis = []; seen.disconnect(); player = null;
+  app.classList.remove('wmode');
+  document.documentElement.style.setProperty('--hh', document.querySelector('header.top').offsetHeight + 'px');
   document.querySelectorAll('.overlay').forEach(o => o.remove());
   const h = decodeURIComponent(location.hash.slice(1));
   if (!glOK) { app.innerHTML = '<div class="fail">This browser can\'t draw 3D (WebGL is off or missing), so the shot previews can\'t play here.</div>'; return; }
   if (h.startsWith('shot-')) viewShot(h.slice(5));
   else if (h.startsWith('clip-')) viewClip(h.slice(5));
   else if (h.startsWith('adapt-')) viewAdapt(h.slice(6));
+  else if (h === 'videos') viewVideos();
+  else if (h.startsWith('video-')) viewVideo(h.slice(6));
   else viewGallery();
+  document.getElementById('nav-videos').classList.toggle('on', h.startsWith('video'));
+  document.getElementById('nav-shots').classList.toggle('on', !h.startsWith('video'));
   scrollTo(0, 0);
 }
 addEventListener('hashchange', route);
