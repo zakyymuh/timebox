@@ -1079,6 +1079,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const HERO_C = V3(0, 0.09, 0);
 
 function resetScene(T) {
+  EXTRA_PROPS.forEach(o => o.visible = false);
   row.forEach((p, i) => { p.visible = true; p.position.set(ROW[i][0], 0, ROW[i][1]); p.rotation.set(0, 0, 0); });
   sad.visible = false; sad.position.set(0, 0, 0);
   can.visible = water.visible = false; drops.forEach(d => d.visible = false);
@@ -1308,6 +1309,21 @@ function renderBeat(ctx, w, h, beat, t, T) {
   ctx.drawImage(renderer.domElement, 0, MAXH - h, w, h, 0, 0, ctx.canvas.width, ctx.canvas.height);
 }
 /* ------------------------------------------------------------------ */
+/* Shot variations: extra shots made from a reference screenshot.      */
+/* Each lives in shots-src/variations/<id>.js and calls variation().   */
+/* Rules: shots-src/VARIATIONS.md                                      */
+/* ------------------------------------------------------------------ */
+const EXTRA_PROPS = [];   // props a variation adds: hidden on every reset, shown by its pose
+function prop(obj) { obj.visible = false; scene.add(obj); EXTRA_PROPS.push(obj); return obj; }
+function variation(v) {
+  const need = ['id', 'base', 'name', 'line', 'subject', 'lens', 'pose', 'context', 'tips'];
+  const miss = need.filter(k => v[k] == null);
+  if (miss.length || SHOT[v.id] || !SHOT[v.base] || !LENSES[v.lens]) { console.warn('variation skipped', v.id, miss); return; }
+  const s = { id: v.id, base: v.base, name: v.name, line: v.line, subject: v.subject, lens: v.lens, moving: !!v.moving,
+    from: v.from || '', context: v.context, look: v.look || '' };
+  SHOTS.push(s); SHOT[v.id] = s; POSE[v.id] = v.pose; TIPS[v.id] = v.tips;
+}
+/* ------------------------------------------------------------------ */
 /* UI: gallery -> shot -> clip -> adapt. Routes are plain #names.      */
 /* ------------------------------------------------------------------ */
 const app = document.getElementById('app');
@@ -1430,9 +1446,9 @@ const clipCard = (c, hl) => `<a class="clip" href="#watch-${c.id}"><b>${esc(c.ti
 
 // ---- Views ----
 function viewGallery() {
-  app.innerHTML = `<h1>The 10 shots</h1>
+  app.innerHTML = `<h1>The shots</h1>
     <p class="lede">Each card plays a sample through the lens of a Canon M100 with the kit lens or extension tubes. Tap one to see how to film it and which viral clips use it.</p>
-    <div class="grid">${SHOTS.map(s => `<a class="shot-card" href="#shot-${s.id}"><canvas></canvas><div class="meta"><b>${esc(s.name)}</b><small>${esc(s.line)} · ${clipsWith(s.id).length} clips</small></div></a>`).join('')}</div>`;
+    <div class="grid">${SHOTS.map(s => `<a class="shot-card" href="#shot-${s.id}"><canvas></canvas><div class="meta"><b>${esc(s.name)}</b><small>${s.base ? 'Variation · ' + esc(s.line) : esc(s.line) + ' · ' + clipsWith(s.id).length + ' clips'}</small></div></a>`).join('')}</div>`;
   app.querySelectorAll('.shot-card canvas').forEach((c, i) => addMini(c, () => ({ shot: SHOTS[i].id }), i * 0.37));
 }
 
@@ -1446,6 +1462,7 @@ function viewShot(id) {
     <div class="split">
       <div>${playerHTML([beat], false)}</div>
       <div><h1>${esc(s.name)}</h1><p class="lede">${esc(s.line)}.</p>
+        ${s.base ? `<p><span class="tag">Variation of ${esc(SHOT[s.base].name)}</span>${s.from ? ` <span class="tag">From a screenshot</span>` : ''}</p><p>${esc(s.context)}</p>${s.look ? `<p class="muted">${esc(s.look)}</p>` : ''}` : ''}
         <div class="lens-row"><label for="lens">Lens${lensSelect('lens', beat.lens)}</label><label for="ap">Aperture${apSelect('ap', beat.lens, beat.N)}</label></div>
         <h2 style="margin-top:4px">How to shoot this on the M100</h2>
         <div class="howto" id="howto">${howToHTML(id, beat.lens, beat.N)}</div></div>
